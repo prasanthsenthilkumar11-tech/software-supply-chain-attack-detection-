@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Scan History & Integrity Logs | SupplyChainGuard{% endblock %}
+{% block page_title %}Scan History &amp; Integrity Audit Trail{% endblock %}
+{% block page_subtitle %}Complete history of dependency scans and SHA-256 verification records{% endblock %}
+
+{% block content %}
+<div class="cyber-card mb-4">
+    <div class="cyber-card-header">
+        <span class="fw-semibold text-white"><i class="bi bi-journal-check text-info me-2"></i>All Security Scans</span>
+        <a href="{{ url_for('upload') }}" class="btn btn-cyber btn-sm"><i class="bi bi-plus-circle me-1"></i> New Scan</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table cyber-table table-hover">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Project</th>
+                    <th>Filename</th>
+                    <th>Ecosystem</th>
+                    <th>Total</th>
+                    <th>Safe</th>
+                    <th>Malicious</th>
+                    <th>Suspicious</th>
+                    <th>Vulnerable</th>
+                    <th>Integrity</th>
+                    <th>Date</th>
+                    <th class="text-end">Report</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if scans %}
+                    {% for s in scans %}
+                    <tr>
+                        <td class="text-info fw-semibold">#{{ s.id }}</td>
+                        <td class="fw-semibold text-white">{{ s.project_name }}</td>
+                        <td class="small text-muted">{{ s.original_filename }}</td>
+                        <td><span class="badge bg-secondary text-uppercase">{{ s.ecosystem }}</span></td>
+                        <td>{{ s.total_dependencies }}</td>
+                        <td class="text-success fw-semibold">{{ s.safe_count }}</td>
+                        <td class="text-danger fw-semibold">{{ s.malicious_count }}</td>
+                        <td class="text-warning fw-semibold">{{ s.suspicious_count }}</td>
+                        <td style="color: #fb923c;" class="fw-semibold">{{ s.vulnerable_count }}</td>
+                        <td>
+                            {% if 'Modified' in s.integrity_status %}
+                                <span class="status-pill pill-malicious">{{ s.integrity_status }}</span>
+                            {% elif 'Verified' in s.integrity_status %}
+                                <span class="status-pill pill-safe">{{ s.integrity_status }}</span>
+                            {% else %}
+                                <span class="status-pill pill-info">{{ s.integrity_status }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="small text-muted">{{ s.scanned_at }}</td>
+                        <td class="text-end">
+                            <a href="{{ url_for('scan_results', scan_id=s.id) }}" class="btn btn-sm btn-outline-info me-1">Results</a>
+                            <a href="{{ url_for('download_pdf_report', scan_id=s.id) }}" class="btn btn-sm btn-outline-light">
+                                <i class="bi bi-file-earmark-pdf"></i> PDF
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="12" class="text-center py-4 text-muted">No scans recorded yet.</td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Integrity Records Table -->
+<div class="cyber-card">
+    <div class="cyber-card-header">
+        <span class="fw-semibold text-white"><i class="bi bi-fingerprint text-info me-2"></i>SHA-256 Integrity Verification Log</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table cyber-table table-hover">
+            <thead>
+                <tr>
+                    <th>Project</th>
+                    <th>Filename</th>
+                    <th>Status</th>
+                    <th>Recorded SHA-256</th>
+                    <th>Timestamp</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if integrity_logs %}
+                    {% for log in integrity_logs %}
+                    <tr>
+                        <td class="fw-semibold text-white">{{ log.project_name }}</td>
+                        <td class="small text-muted">{{ log.filename }}</td>
+                        <td>
+                            {% if 'Modified' in log.integrity_status %}
+                                <span class="status-pill pill-malicious">{{ log.integrity_status }}</span>
+                            {% elif 'Verified' in log.integrity_status %}
+                                <span class="status-pill pill-safe">{{ log.integrity_status }}</span>
+                            {% else %}
+                                <span class="status-pill pill-info">{{ log.integrity_status }}</span>
+                            {% endif %}
+                        </td>
+                        <td><code class="text-info small">{{ log.sha256_hash }}</code></td>
+                        <td class="small text-muted">{{ log.recorded_at }}</td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="5" class="text-center py-4 text-muted">No integrity records available yet.</td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

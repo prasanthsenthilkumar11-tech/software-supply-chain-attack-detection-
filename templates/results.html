@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% block title %}Scan Results #{{ scan.id }} | SupplyChainGuard{% endblock %}
+{% block page_title %}Security Scan Report #{{ scan.id }} — {{ scan.project_name }}{% endblock %}
+{% block page_subtitle %}{{ scan.original_filename }} ({{ scan.ecosystem|upper }}) | Scanned at {{ scan.scanned_at }}{% endblock %}
+
+{% block content %}
+<!-- Action Header -->
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="status-pill pill-info"><i class="bi bi-tag"></i> {{ scan.ecosystem|upper }}</span>
+        <span class="status-pill {% if scan.vuln_check_completed %}pill-safe{% else %}pill-suspicious{% endif %}">
+            <i class="bi bi-globe2"></i> {{ scan.scan_status }}
+        </span>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{{ url_for('ai_predictions', scan_id=scan.id) }}" class="btn btn-outline-info btn-sm">
+            <i class="bi bi-cpu me-1"></i> AI Predictions
+        </a>
+        <a href="{{ url_for('explainable_ai', scan_id=scan.id) }}" class="btn btn-outline-info btn-sm">
+            <i class="bi bi-lightbulb me-1"></i> SHAP XAI
+        </a>
+        <a href="{{ url_for('attack_chain', scan_id=scan.id) }}" class="btn btn-outline-info btn-sm">
+            <i class="bi bi-diagram-3 me-1"></i> Attack Graph
+        </a>
+        <a href="{{ url_for('trust_scores', scan_id=scan.id) }}" class="btn btn-outline-info btn-sm">
+            <i class="bi bi-award me-1"></i> Trust Scores
+        </a>
+        <a href="{{ url_for('anomaly_detection', scan_id=scan.id) }}" class="btn btn-outline-warning btn-sm">
+            <i class="bi bi-activity me-1"></i> Anomalies ({{ anom_count|default(0) }})
+        </a>
+        <a href="{{ url_for('incident_response') }}" class="btn btn-outline-danger btn-sm">
+            <i class="bi bi-shield-exclamation me-1"></i> Incidents ({{ inc_count|default(0) }})
+        </a>
+        <a href="{{ url_for('download_pdf_report', scan_id=scan.id) }}" class="btn btn-cyber btn-sm">
+            <i class="bi bi-file-earmark-pdf-fill me-1"></i> Download PDF Report
+        </a>
+    </div>
+</div>
+
+<!-- Vulnerability Check Availability Notice -->
+{% if not scan.vuln_check_completed %}
+<div class="alert alert-warning border-0 shadow-sm d-flex align-items-start gap-2 mb-4" role="alert">
+    <i class="bi bi-wifi-off fs-5 mt-1"></i>
+    <div>
+        <strong>Online Vulnerability Check Not Completed:</strong> {{ scan.vuln_check_note }}
+        <div class="small mt-1">Malicious package database matching, heuristic checks, duplicate detection, and SHA-256 integrity verification were completed locally.</div>
+    </div>
+</div>
+{% else %}
+<div class="alert alert-info border-0 shadow-sm d-flex align-items-center gap-2 mb-4 py-2" role="alert">
+    <i class="bi bi-check-circle-fill"></i>
+    <div class="small">{{ scan.vuln_check_note }}</div>
+</div>
+{% endif %}
+
+<!-- Summary Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="stat-card text-center">
+            <div class="stat-label">Total</div>
+            <div class="stat-value">{{ scan.total_dependencies }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="stat-card text-center">
+            <div class="stat-label">Safe</div>
+            <div class="stat-value text-success">{{ scan.safe_count }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="stat-card text-center">
+            <div class="stat-label">Known Malicious</div>
+            <div class="stat-value text-danger">{{ scan.malicious_count }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="stat-card text-center">
+            <div class="stat-label">Suspicious Ind.</div>
+            <div class="stat-value text-warning">{{ scan.suspicious_count }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="stat-card text-center">
+            <div class="stat-label">Vulnerable</div>
+            <div class="stat-value" style="color: #fb923c;">{{ scan.vulnerable_count }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+        <div class="stat-card text-center">
+            <div class="stat-label">Outdated / Dup</div>
+            <div class="stat-value text-info">{{ scan.outdated_count }} <span class="fs-6 text-muted">/ {{ scan.duplicate_count }}</span></div>
+        </div>
+    </div>
+</div>
+
+<!-- Module 5: Integrity Verification Panel -->
+<div class="cyber-card mb-4">
+    <div class="cyber-card-header">
+        <span class="fw-semibold text-white"><i class="bi bi-fingerprint text-info me-2"></i>Dependency Integrity Verification (SHA-256)</span>
+        {% if 'Modified' in scan.integrity_status %}
+            <span class="status-pill pill-malicious"><i class="bi bi-exclamation-octagon"></i> {{ scan.integrity_status }}</span>
+        {% elif 'Verified' in scan.integrity_status %}
+            <span class="status-pill pill-safe"><i class="bi bi-check-circle"></i> {{ scan.integrity_status }}</span>
+        {% else %}
+            <span class="status-pill pill-info"><i class="bi bi-bookmark-check"></i> {{ scan.integrity_status }}</span>
+        {% endif %}
+    </div>
+    <div class="cyber-card-body">
+        <div class="row g-3">
+            <div class="col-md-6">
+                <div class="small text-muted mb-1">Current SHA-256 Hash</div>
+                <div class="hash-box">{{ integrity.sha256_hash if integrity else scan.file_hash }}</div>
+            </div>
+            <div class="col-md-6">
+                <div class="small text-muted mb-1">Previous Recorded SHA-256 Hash</div>
+                <div class="hash-box text-muted">{{ integrity.previous_hash if integrity and integrity.previous_hash else "None (Initial Baseline Recorded)" }}</div>
+            </div>
+            {% if integrity and integrity.details %}
+            <div class="col-12">
+                <div class="small text-light">{{ integrity.details }}</div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Detailed Scan Findings Table -->
+<div class="cyber-card mb-4">
+    <div class="cyber-card-header flex-wrap">
+        <span class="fw-semibold text-white"><i class="bi bi-table text-info me-2"></i>Dependency Analysis Results</span>
+        <div class="d-flex flex-wrap gap-2">
+            <input type="text" id="resultSearch" class="form-control form-control-sm cyber-input" style="width: 200px;" placeholder="Filter by package...">
+            <select id="riskFilter" class="form-select form-select-sm cyber-input" style="width: 170px;">
+                <option value="ALL">All Risk Levels</option>
+                <option value="Malicious">Known Malicious</option>
+                <option value="Vulnerable">Vulnerable</option>
+                <option value="Suspicious">Suspicious Indicator</option>
+                <option value="Safe">Safe</option>
+            </select>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table cyber-table table-hover align-top" id="resultsTable">
+            <thead>
+                <tr>
+                    <th>Package</th>
+                    <th>Declared / Latest</th>
+                    <th>Risk Status</th>
+                    <th>Malicious / Heuristic Check</th>
+                    <th>Vulnerability &amp; Remediation</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in results %}
+                <tr class="result-row" data-package="{{ r.package_name }}" data-risk="{{ r.risk_status }}">
+                    <td>
+                        <div class="fw-semibold text-white">{{ r.package_name }}</div>
+                        <div class="small text-muted">Line/Entry #{{ r.line_number }}</div>
+                        {% if r.is_duplicate %}
+                            <span class="status-pill pill-suspicious mt-1">Duplicate (x{{ r.duplicate_count }})</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div><code>{{ r.version }}</code></div>
+                        <div class="small text-muted mt-1">
+                            Latest: <span class="text-light">{{ r.latest_version }}</span>
+                        </div>
+                        {% if r.is_outdated == 1 %}
+                            <span class="status-pill pill-suspicious mt-1">Outdated</span>
+                        {% elif r.is_outdated == 0 %}
+                            <span class="status-pill pill-safe mt-1">Up-to-date</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if r.risk_status == 'Malicious' %}
+                            <span class="status-pill pill-malicious"><i class="bi bi-x-octagon-fill"></i> Malicious</span>
+                        {% elif r.risk_status == 'Vulnerable' %}
+                            <span class="status-pill pill-vulnerable"><i class="bi bi-bug-fill"></i> Vulnerable</span>
+                        {% elif r.risk_status == 'Suspicious' %}
+                            <span class="status-pill pill-suspicious"><i class="bi bi-exclamation-triangle-fill"></i> Suspicious</span>
+                        {% else %}
+                            <span class="status-pill pill-safe"><i class="bi bi-check-circle-fill"></i> Safe</span>
+                        {% endif %}
+                        {% if r.ai_prediction %}
+                            <div class="small text-muted mt-1">
+                                AI: <span class="text-info fw-semibold">{{ r.ai_prediction.risk_level }}</span> ({{ r.ai_prediction.confidence_score }}%)
+                            </div>
+                        {% endif %}
+                        {% if r.trust_info %}
+                            <div class="small text-muted">
+                                Trust: <span class="fw-semibold {% if r.trust_info.trust_score >= 80 %}text-success{% elif r.trust_info.trust_score >= 60 %}text-info{% elif r.trust_info.trust_score >= 40 %}text-warning{% else %}text-danger{% endif %}">{{ r.trust_info.trust_score }}/100</span>
+                            </div>
+                        {% endif %}
+                    </td>
+                    <td style="min-width: 260px;">
+                        {% if r.malicious_match_type == 'Known Malicious' %}
+                            {% if r.is_simulated_match %}
+                                <span class="status-pill pill-malicious mb-1">Known Malicious (Simulated Test)</span>
+                            {% else %}
+                                <span class="status-pill pill-malicious mb-1">Known Malicious (Advisory Match)</span>
+                            {% endif %}
+                            <div class="small text-light">{{ r.malicious_details }}</div>
+                        {% elif r.malicious_match_type == 'Suspicious Indicator' %}
+                            <span class="status-pill pill-suspicious mb-1">Unverified Suspicious Indicator</span>
+                            <div class="small text-light">{{ r.malicious_details }}</div>
+                        {% else %}
+                            <span class="small text-muted">No malicious match or heuristic warning.</span>
+                        {% endif %}
+                    </td>
+                    <td style="min-width: 290px;">
+                        {% if r.vuln_count > 0 %}
+                            <div class="mb-1">
+                                <span class="status-pill {% if r.highest_severity == 'Critical' %}pill-critical{% elif r.highest_severity == 'High' %}pill-high{% elif r.highest_severity == 'Medium' %}pill-suspicious{% else %}pill-info{% endif %}">
+                                    {{ r.vuln_count }} CVE/Advisory — Highest: {{ r.highest_severity }}
+                                </span>
+                            </div>
+                            {% for v in r.vulns %}
+                                <div class="p-2 rounded mb-2" style="background: #0b1120; border: 1px solid #1f2d45;">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <a href="{{ v.reference }}" target="_blank" rel="noopener" class="fw-semibold text-info small text-decoration-none">
+                                            {{ v.id }} <i class="bi bi-box-arrow-up-right"></i>
+                                        </a>
+                                        <span class="badge {% if v.severity == 'Critical' %}bg-danger{% elif v.severity == 'High' %}bg-warning text-dark{% elif v.severity == 'Medium' %}bg-info text-dark{% else %}bg-secondary{% endif %}">
+                                            {{ v.severity }}
+                                        </span>
+                                    </div>
+                                    <div class="small text-light mb-1">{{ v.summary }}</div>
+                                    <div class="small text-success"><i class="bi bi-wrench-adjustable me-1"></i>{{ v.remediation }}</div>
+                                </div>
+                            {% endfor %}
+                        {% elif r.vuln_status == 'Not Completed' %}
+                            <span class="status-pill pill-muted">Check Not Completed</span>
+                        {% elif r.vuln_status == 'Not Checked (Unpinned)' %}
+                            <span class="status-pill pill-muted">Unpinned Version</span>
+                            <div class="small text-muted mt-1">Pin an exact version (e.g., ==1.2.3) for exact CVE lookup.</div>
+                        {% else %}
+                            <span class="small text-success"><i class="bi bi-shield-check me-1"></i>No known vulnerabilities found (OSV.dev)</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Limitations Notice -->
+<div class="cyber-card">
+    <div class="cyber-card-header">
+        <span class="fw-semibold text-white"><i class="bi bi-info-circle text-info me-2"></i>Detection Scope &amp; Database Limitations</span>
+    </div>
+    <div class="cyber-card-body">
+        <ul class="small text-muted mb-0">
+            {% for lim in limitations %}
+                <li class="mb-1">{{ lim }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Register | Software Supply Chain Attack Detection System{% endblock %}
+
+{% block auth_content %}
+<div class="auth-card" style="max-width: 500px;">
+    <div class="text-center mb-4">
+        <div class="brand-icon mx-auto mb-3" style="width: 52px; height: 52px; font-size: 1.5rem;">
+            <i class="bi bi-person-plus-fill"></i>
+        </div>
+        <h4 class="fw-bold text-white mb-1">Create Security Account</h4>
+        <p class="text-muted small mb-0">Register to scan dependencies and generate reports</p>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="alert alert-{{ category }} alert-dismissible fade show py-2 small" role="alert">
+                    {{ message }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <form method="POST" action="{{ url_for('register') }}">
+        <div class="mb-3">
+            <label for="full_name" class="form-label small text-muted fw-semibold">Full Name</label>
+            <input type="text" class="form-control cyber-input" id="full_name" name="full_name" placeholder="e.g., Alex Morgan" required>
+        </div>
+        <div class="row g-3 mb-3">
+            <div class="col-md-6">
+                <label for="username" class="form-label small text-muted fw-semibold">Username</label>
+                <input type="text" class="form-control cyber-input" id="username" name="username" placeholder="3-30 chars" required>
+            </div>
+            <div class="col-md-6">
+                <label for="email" class="form-label small text-muted fw-semibold">Email Address</label>
+                <input type="email" class="form-control cyber-input" id="email" name="email" placeholder="name@example.com" required>
+            </div>
+        </div>
+        <div class="row g-3 mb-4">
+            <div class="col-md-6">
+                <label for="password" class="form-label small text-muted fw-semibold">Password (min 8 chars)</label>
+                <input type="password" class="form-control cyber-input" id="password" name="password" minlength="8" required>
+            </div>
+            <div class="col-md-6">
+                <label for="confirm_password" class="form-label small text-muted fw-semibold">Confirm Password</label>
+                <input type="password" class="form-control cyber-input" id="confirm_password" name="confirm_password" minlength="8" required>
+            </div>
+        </div>
+        <button type="submit" class="btn btn-cyber w-100 py-2">
+            <i class="bi bi-shield-check me-1"></i> Register Account
+        </button>
+    </form>
+
+    <div class="text-center mt-4 pt-3 border-top border-secondary">
+        <span class="text-muted small">Already registered?</span>
+        <a href="{{ url_for('login') }}" class="text-info small fw-semibold text-decoration-none ms-1">Sign In</a>
+    </div>
+</div>
+{% endblock %}

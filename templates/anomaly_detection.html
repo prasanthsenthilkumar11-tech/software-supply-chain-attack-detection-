@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Anomaly Detection | SupplyChainGuard{% endblock %}
+{% block page_title %}Behaviour-Based Anomaly Detection{% endblock %}
+{% block page_subtitle %}IsolationForest analysis of dependency additions, removals, version jumps, and manifest changes across scan history{% endblock %}
+
+{% block content %}
+<!-- Scope Clarity Banner -->
+<div class="alert alert-warning border-0 shadow-sm d-flex align-items-start gap-2 mb-4" role="alert">
+    <i class="bi bi-shield-exclamation fs-5 mt-1"></i>
+    <div class="small">
+        <strong>Analysis Scope Notice:</strong> {{ analysis_scope }}
+    </div>
+</div>
+
+<!-- Summary Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="stat-card">
+            <div class="stat-label mb-1">Total Monitored Transitions</div>
+            <div class="stat-value">{{ anomalies|length }}</div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="stat-card">
+            <div class="stat-label mb-1">Normal Behaviour</div>
+            <div class="stat-value text-success">{{ normal_count }}</div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="stat-card">
+            <div class="stat-label mb-1">Unusual Behaviour Detected</div>
+            <div class="stat-value text-warning">{{ unusual_count }}</div>
+        </div>
+    </div>
+</div>
+
+<!-- Anomalies Table -->
+<div class="cyber-card">
+    <div class="cyber-card-header flex-wrap">
+        <span class="fw-semibold text-white"><i class="bi bi-activity text-warning me-2"></i>Manifest Behaviour &amp; Anomaly Log</span>
+        <form method="GET" action="{{ url_for('anomaly_detection') }}">
+            <select name="scan_id" class="form-select form-select-sm cyber-input" style="width: 240px;" onchange="this.form.submit()">
+                <option value="">All Scans</option>
+                {% for s in scans %}
+                    <option value="{{ s.id }}" {% if selected_scan_id == s.id %}selected{% endif %}>
+                        #{{ s.id }} — {{ s.project_name }} ({{ s.original_filename }})
+                    </option>
+                {% endfor %}
+            </select>
+        </form>
+    </div>
+    <div class="table-responsive">
+        <table class="table cyber-table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Scan / Project</th>
+                    <th>Package</th>
+                    <th>Behaviour Status</th>
+                    <th>Anomaly Score</th>
+                    <th>Change Type</th>
+                    <th>Detected Changes</th>
+                    <th>Security Warning</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if anomalies %}
+                    {% for a in anomalies %}
+                    <tr>
+                        <td class="small">
+                            <span class="text-info fw-semibold">#{{ a.scan_id }}</span>
+                            {% if a.previous_scan_id %}
+                                <span class="text-muted">(vs #{{ a.previous_scan_id }})</span>
+                            {% endif %}
+                            <div class="text-muted">{{ a.project_name }}</div>
+                        </td>
+                        <td class="fw-semibold text-white">{{ a.package_name }}</td>
+                        <td>
+                            {% if a.behaviour_status == 'Unusual Behaviour' %}
+                                <span class="status-pill pill-suspicious"><i class="bi bi-exclamation-triangle-fill"></i> Unusual Behaviour</span>
+                            {% else %}
+                                <span class="status-pill pill-safe"><i class="bi bi-check-circle-fill"></i> Normal Behaviour</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <span class="fw-semibold {% if a.anomaly_score >= 0.6 %}text-warning{% else %}text-info{% endif %}">
+                                {{ "%.3f"|format(a.anomaly_score) }}
+                            </span>
+                        </td>
+                        <td><span class="badge bg-secondary">{{ a.change_type }}</span></td>
+                        <td class="small text-light" style="max-width: 260px;">{{ a.detected_changes }}</td>
+                        <td class="small {% if a.behaviour_status == 'Unusual Behaviour' %}text-warning{% else %}text-muted{% endif %}" style="max-width: 290px;">
+                            {{ a.security_warning }}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="7" class="text-center py-5 text-muted">
+                            No behaviour anomaly records yet. Upload and scan a project (and re-upload an updated manifest with the same Project Name &amp; filename to observe version jump and change detection).
+                        </td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

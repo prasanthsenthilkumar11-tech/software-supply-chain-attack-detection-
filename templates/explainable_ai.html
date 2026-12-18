@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}Explainable AI (XAI) | SupplyChainGuard{% endblock %}
+{% block page_title %}Explainable AI (XAI) — SHAP Feature Explanations{% endblock %}
+{% block page_subtitle %}Transparent feature-level reasoning behind every RandomForest threat prediction{% endblock %}
+
+{% block content %}
+<!-- Filter Controls -->
+<div class="cyber-card mb-4">
+    <div class="cyber-card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div>
+            <div class="small text-muted text-uppercase fw-semibold">SHAP TreeExplainer Analysis</div>
+            <div class="text-light small">Select a scan and dependency below to inspect the exact features driving its prediction.</div>
+        </div>
+        <form method="GET" action="{{ url_for('explainable_ai') }}" class="d-flex flex-wrap gap-2">
+            <select name="scan_id" class="form-select form-select-sm cyber-input" style="width: 240px;" onchange="this.form.submit()">
+                <option value="">All Scans</option>
+                {% for s in scans %}
+                    <option value="{{ s.id }}" {% if selected_scan_id == s.id %}selected{% endif %}>
+                        #{{ s.id }} — {{ s.project_name }} ({{ s.original_filename }})
+                    </option>
+                {% endfor %}
+            </select>
+        </form>
+    </div>
+</div>
+
+{% if active_pred %}
+<div class="row g-4 mb-4">
+    <!-- Selected Package XAI Card -->
+    <div class="col-lg-7">
+        <div class="cyber-card h-100">
+            <div class="cyber-card-header">
+                <span class="fw-semibold text-white">
+                    <i class="bi bi-lightbulb-fill text-warning me-2"></i>
+                    Package Explanation: <code>{{ active_pred.package_name }}</code> ({{ active_pred.version }})
+                </span>
+                {% if active_pred.risk_level == 'Critical' %}
+                    <span class="status-pill pill-critical">Predicted: Critical ({{ active_pred.confidence_score }}%)</span>
+                {% elif active_pred.risk_level == 'High' %}
+                    <span class="status-pill pill-high">Predicted: High ({{ active_pred.confidence_score }}%)</span>
+                {% elif active_pred.risk_level == 'Medium' %}
+                    <span class="status-pill pill-suspicious">Predicted: Medium ({{ active_pred.confidence_score }}%)</span>
+                {% else %}
+                    <span class="status-pill pill-safe">Predicted: Low ({{ active_pred.confidence_score }}%)</span>
+                {% endif %}
+            </div>
+            <div class="cyber-card-body">
+                <div class="mb-3">
+                    <div class="small text-muted text-uppercase fw-semibold mb-1">Classification</div>
+                    <div class="fw-semibold text-white">{{ active_pred.threat_prediction }}</div>
+                </div>
+
+                <div class="mb-3">
+                    <div class="small text-muted text-uppercase fw-semibold mb-2">Top Reasons Behind This Prediction</div>
+                    <ul class="list-group list-group-flush rounded border border-secondary">
+                        {% for reason in active_pred.top_reasons %}
+                            <li class="list-group-item bg-dark text-light border-secondary small">
+                                <i class="bi bi-arrow-right-circle text-info me-2"></i>{{ reason }}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+
+                {% if shap_chart_uri %}
+                <div class="mt-3">
+                    <div class="small text-muted text-uppercase fw-semibold mb-2">SHAP Feature Contribution Chart (Matplotlib)</div>
+                    <img src="{{ shap_chart_uri }}" alt="SHAP Feature Impact Chart" class="img-fluid rounded border border-secondary">
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Global Feature Importance Card -->
+    <div class="col-lg-5">
+        <div class="cyber-card h-100">
+            <div class="cyber-card-header">
+                <span class="fw-semibold text-white"><i class="bi bi-bar-chart-steps text-info me-2"></i>Global Model Feature Importance</span>
+            </div>
+            <div class="cyber-card-body">
+                <div style="height: 280px;">
+                    <canvas id="globalImportanceChart"></canvas>
+                </div>
+                <hr class="border-secondary">
+                <div class="small text-muted">
+                    Shows the overall importance of each static security feature across the entire RandomForest model (trained on {{ model_meta.dataset_size if model_meta else 0 }} documented samples).
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Package List Selector Table -->
+<div class="cyber-card">
+    <div class="cyber-card-header">
+        <span class="fw-semibold text-white"><i class="bi bi-list-ul text-info me-2"></i>Inspect Any Scanned Package</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table cyber-table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Scan / Project</th>
+                    <th>Package</th>
+                    <th>Risk Level</th>
+                    <th>Confidence</th>
+                    <th>Key Reasons</th>
+                    <th class="text-end">Inspect</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in predictions %}
+                <tr class="{% if p.id == active_pred.id %}table-active{% endif %}">
+                    <td class="small text-muted">#{{ p.scan_id }} ({{ p.project_name }})</td>
+                    <td class="fw-semibold text-white">{{ p.package_name }} <code class="small">{{ p.version }}</code></td>
+                    <td>
+                        {% if p.risk_level == 'Critical' %}
+                            <span class="status-pill pill-critical">Critical</span>
+                        {% elif p.risk_level == 'High' %}
+                            <span class="status-pill pill-high">High</span>
+                        {% elif p.risk_level == 'Medium' %}
+                            <span class="status-pill pill-suspicious">Medium</span>
+                        {% else %}
+                            <span class="status-pill pill-safe">Low</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ p.confidence_score }}%</td>
+                    <td class="small text-light" style="max-width: 380px;">
+                        {{ p.top_reasons[0] if p.top_reasons else p.prediction_explanation }}
+                    </td>
+                    <td class="text-end">
+                        <a href="{{ url_for('explainable_ai', scan_id=selected_scan_id, pred_id=p.id) }}" class="btn btn-sm btn-outline-info">
+                            Explain
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% else %}
+<div class="cyber-card">
+    <div class="cyber-card-body text-center py-5 text-muted">
+        <i class="bi bi-lightbulb fs-1 d-block mb-2"></i>
+        No predictions available to explain yet. <a href="{{ url_for('upload') }}" class="text-info">Upload and scan a dependency file</a> first.
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+{% if global_importances %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const items = {{ global_importances | tojson }};
+    Chart.defaults.color = "#94a3b8";
+    Chart.defaults.borderColor = "#1f2d45";
+    const ctx = document.getElementById("globalImportanceChart");
+    if (ctx) {
+        new Chart(ctx, {
+            type: "bar",
+            data: {
+                labels: items.slice(0, 8).map(i => i.label),
+                datasets: [{
+                    label: "Importance (%)",
+                    data: items.slice(0, 8).map(i => i.importance),
+                    backgroundColor: "#06b6d4",
+                    borderRadius: 5
+                }]
+            },
+            options: {
+                indexAxis: "y",
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { x: { beginAtZero: true } }
+            }
+        });
+    }
+});
+</script>
+{% endif %}
+{% endblock %}

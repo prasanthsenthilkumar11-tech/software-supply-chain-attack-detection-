@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}AI Threat Predictions | SupplyChainGuard{% endblock %}
+{% block page_title %}AI-Based Threat Prediction{% endblock %}
+{% block page_subtitle %}Scikit-learn RandomForest classification over dependency risk signals (unverified ML predictions are clearly marked){% endblock %}
+
+{% block content %}
+<!-- Model Metadata & Disclaimer Banner -->
+<div class="cyber-card mb-4">
+    <div class="cyber-card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div>
+            <div class="small text-muted text-uppercase fw-semibold mb-1">
+                <i class="bi bi-cpu-fill text-info me-1"></i> Active ML Model Metadata
+            </div>
+            {% if model_meta %}
+                <div class="fw-semibold text-white">
+                    {{ model_meta.model_name }} (v{{ model_meta.version }}) — {{ model_meta.algorithm }}
+                </div>
+                <div class="small text-muted mt-1">
+                    Dataset Size: <span class="text-light">{{ model_meta.dataset_size }}</span> labeled samples |
+                    Validation Accuracy: <span class="text-success fw-semibold">{{ model_meta.training_accuracy }}%</span> |
+                    Trained: {{ model_meta.trained_at }}
+                </div>
+                <div class="small text-muted mt-1">{{ model_meta.dataset_description }}</div>
+            {% endif %}
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{{ url_for('explainable_ai', scan_id=selected_scan_id) }}" class="btn btn-outline-info btn-sm">
+                <i class="bi bi-lightbulb me-1"></i> Open Explainable AI (SHAP)
+            </a>
+        </div>
+    </div>
+</div>
+
+<!-- Important Academic & Security Disclaimer -->
+<div class="alert alert-info border-0 shadow-sm d-flex align-items-start gap-2 mb-4 py-2" role="alert">
+    <i class="bi bi-info-circle-fill mt-1"></i>
+    <div class="small">
+        <strong>Prediction Policy:</strong> Machine Learning classifications marked as <em>Unverified ML Prediction</em> represent statistical risk estimates based on static package features and are <strong>never presented as confirmed attacks</strong> unless corroborated by a known malicious advisory or CVE.
+    </div>
+</div>
+
+<!-- Filter & Summary Bar -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="stat-card text-center">
+            <div class="stat-label">Critical Risk</div>
+            <div class="stat-value text-danger">{{ summary.Critical }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="stat-card text-center">
+            <div class="stat-label">High Risk</div>
+            <div class="stat-value" style="color: #fb923c;">{{ summary.High }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="stat-card text-center">
+            <div class="stat-label">Medium Risk</div>
+            <div class="stat-value text-warning">{{ summary.Medium }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="stat-card text-center">
+            <div class="stat-label">Low Risk</div>
+            <div class="stat-value text-success">{{ summary.Low }}</div>
+        </div>
+    </div>
+</div>
+
+<!-- Predictions Table -->
+<div class="cyber-card">
+    <div class="cyber-card-header flex-wrap">
+        <span class="fw-semibold text-white"><i class="bi bi-robot text-info me-2"></i>Threat Prediction Results ({{ predictions|length }})</span>
+        <form method="GET" action="{{ url_for('ai_predictions') }}" class="d-flex flex-wrap gap-2">
+            <select name="scan_id" class="form-select form-select-sm cyber-input" style="width: 220px;" onchange="this.form.submit()">
+                <option value="">All Scans</option>
+                {% for s in scans %}
+                    <option value="{{ s.id }}" {% if selected_scan_id == s.id %}selected{% endif %}>
+                        #{{ s.id }} — {{ s.project_name }} ({{ s.original_filename }})
+                    </option>
+                {% endfor %}
+            </select>
+            <select name="risk" class="form-select form-select-sm cyber-input" style="width: 150px;" onchange="this.form.submit()">
+                <option value="ALL" {% if risk_filter == 'ALL' %}selected{% endif %}>All Risk Levels</option>
+                <option value="Critical" {% if risk_filter == 'Critical' %}selected{% endif %}>Critical</option>
+                <option value="High" {% if risk_filter == 'High' %}selected{% endif %}>High</option>
+                <option value="Medium" {% if risk_filter == 'Medium' %}selected{% endif %}>Medium</option>
+                <option value="Low" {% if risk_filter == 'Low' %}selected{% endif %}>Low</option>
+            </select>
+        </form>
+    </div>
+    <div class="table-responsive">
+        <table class="table cyber-table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Scan / Project</th>
+                    <th>Package Name</th>
+                    <th>Threat Prediction</th>
+                    <th>Risk Level</th>
+                    <th>Confidence Score</th>
+                    <th>Prediction Explanation</th>
+                    <th class="text-end">XAI</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if predictions %}
+                    {% for p in predictions %}
+                    <tr>
+                        <td class="small">
+                            <span class="text-info fw-semibold">#{{ p.scan_id }}</span>
+                            <div class="text-muted">{{ p.project_name }}</div>
+                        </td>
+                        <td>
+                            <div class="fw-semibold text-white">{{ p.package_name }}</div>
+                            <code class="small">{{ p.version }}</code>
+                        </td>
+                        <td>
+                            <div class="small text-light fw-semibold">{{ p.threat_prediction }}</div>
+                            {% if p.is_unverified_prediction %}
+                                <span class="status-pill pill-muted mt-1">Unverified ML Estimate</span>
+                            {% else %}
+                                <span class="status-pill pill-malicious mt-1">Advisory / CVE Corroborated</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if p.risk_level == 'Critical' %}
+                                <span class="status-pill pill-critical">Critical</span>
+                            {% elif p.risk_level == 'High' %}
+                                <span class="status-pill pill-high">High</span>
+                            {% elif p.risk_level == 'Medium' %}
+                                <span class="status-pill pill-suspicious">Medium</span>
+                            {% else %}
+                                <span class="status-pill pill-safe">Low</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <div class="fw-semibold text-white">{{ p.confidence_score }}%</div>
+                            <div class="progress mt-1" style="height: 5px; width: 90px; background: #0b1120;">
+                                <div class="progress-bar bg-info" style="width: {{ p.confidence_score }}%;"></div>
+                            </div>
+                        </td>
+                        <td class="small text-light" style="max-width: 340px;">{{ p.prediction_explanation }}</td>
+                        <td class="text-end">
+                            <a href="{{ url_for('explainable_ai', scan_id=p.scan_id, pred_id=p.id) }}" class="btn btn-sm btn-outline-info">
+                                <i class="bi bi-lightbulb"></i> SHAP
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="7" class="text-center py-5 text-muted">
+                            No AI threat predictions recorded yet. <a href="{{ url_for('upload') }}" class="text-info">Upload and scan a project</a> to generate ML predictions.
+                        </td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

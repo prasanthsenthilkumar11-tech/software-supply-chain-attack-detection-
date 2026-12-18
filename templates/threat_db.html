@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Detection Database & Limitations | SupplyChainGuard{% endblock %}
+{% block page_title %}Malicious Package Detection Database{% endblock %}
+{% block page_subtitle %}Known compromised packages, simulated test signatures, and system limitations{% endblock %}
+
+{% block content %}
+<div class="cyber-card mb-4">
+    <div class="cyber-card-header">
+        <span class="fw-semibold text-white"><i class="bi bi-exclamation-circle text-warning me-2"></i>Detection Scope &amp; Limitations</span>
+    </div>
+    <div class="cyber-card-body">
+        <ul class="small text-light mb-0">
+            {% for lim in limitations %}
+                <li class="mb-1">{{ lim }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+</div>
+
+<div class="cyber-card">
+    <div class="cyber-card-header">
+        <span class="fw-semibold text-white"><i class="bi bi-database-fill-exclamation text-danger me-2"></i>Local Detection Signatures ({{ records|length }})</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table cyber-table table-hover">
+            <thead>
+                <tr>
+                    <th>Package Name</th>
+                    <th>Ecosystem</th>
+                    <th>Affected Versions</th>
+                    <th>Category</th>
+                    <th>Source &amp; Description</th>
+                    <th>Remediation</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for rec in records %}
+                <tr>
+                    <td class="fw-semibold text-white"><code>{{ rec.package_name }}</code></td>
+                    <td><span class="badge bg-secondary text-uppercase">{{ rec.ecosystem }}</span></td>
+                    <td><code>{{ rec.affected_versions }}</code></td>
+                    <td>
+                        {% if rec.is_simulated %}
+                            <span class="status-pill pill-suspicious">Simulated Test Case</span>
+                        {% else %}
+                            <span class="status-pill pill-malicious">Real Advisory Record</span>
+                        {% endif %}
+                    </td>
+                    <td class="small">
+                        <div class="text-info fw-semibold">{{ rec.source }}</div>
+                        <div class="text-light">{{ rec.description }}</div>
+                    </td>
+                    <td class="small text-success">{{ rec.remediation }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,20 @@
+# Risky & Mixed Python Dependencies Sample (for academic testing)
+# Safe/Older packages with potential real CVEs in OSV.dev
+Flask==2.0.1
+urllib3==1.26.4
+requests==2.25.0
+
+# Duplicate dependency test (PEP 503 case-insensitive)
+flask==2.0.1
+
+# Documented historical supply-chain incident
+ctx==0.2.2
+
+# Documented typosquatting campaign
+reqeusts==2.28.0
+
+# Unverified heuristic typosquatting indicator (edit distance 1 from 'flask')
+flsak==1.0.0
+
+# Simulated academic test signature (safe local test case)
+evil-demo-pkg==1.0.0

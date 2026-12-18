@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Software Supply Chain Attack Detection System{% endblock %}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% block extra_head %}{% endblock %}
+</head>
+<body class="cyber-body">
+
+{% if session.get('user_id') %}
+<div class="app-shell">
+    <!-- Sidebar Navigation -->
+    <aside class="cyber-sidebar" id="cyberSidebar">
+        <div class="sidebar-brand">
+            <div class="brand-icon">
+                <i class="bi bi-shield-lock-fill"></i>
+            </div>
+            <div>
+                <div class="brand-title">SupplyChainGuard</div>
+                <div class="brand-subtitle">Attack Detection</div>
+            </div>
+        </div>
+
+        <nav class="sidebar-nav">
+            <div class="nav-section-label">Security Operations</div>
+            <a href="{{ url_for('dashboard') }}" class="sidebar-link {% if request.endpoint == 'dashboard' %}active{% endif %}">
+                <i class="bi bi-speedometer2"></i>
+                <span>Security Dashboard</span>
+            </a>
+            <a href="{{ url_for('upload') }}" class="sidebar-link {% if request.endpoint == 'upload' %}active{% endif %}">
+                <i class="bi bi-cloud-arrow-up-fill"></i>
+                <span>Upload &amp; Scan</span>
+            </a>
+            <a href="{{ url_for('history') }}" class="sidebar-link {% if request.endpoint in ['history', 'scan_results'] %}active{% endif %}">
+                <i class="bi bi-clock-history"></i>
+                <span>Scan History &amp; Logs</span>
+            </a>
+
+            <div class="nav-section-label mt-3">AI &amp; Advanced Security</div>
+            <a href="{{ url_for('ai_predictions') }}" class="sidebar-link {% if request.endpoint == 'ai_predictions' %}active{% endif %}">
+                <i class="bi bi-cpu-fill"></i>
+                <span>AI Threat Predictions</span>
+            </a>
+            <a href="{{ url_for('anomaly_detection') }}" class="sidebar-link {% if request.endpoint == 'anomaly_detection' %}active{% endif %}">
+                <i class="bi bi-activity"></i>
+                <span>Anomaly Detection</span>
+            </a>
+            <a href="{{ url_for('attack_chain') }}" class="sidebar-link {% if request.endpoint == 'attack_chain' %}active{% endif %}">
+                <i class="bi bi-diagram-3-fill"></i>
+                <span>Attack Chain Graph</span>
+            </a>
+            <a href="{{ url_for('explainable_ai') }}" class="sidebar-link {% if request.endpoint == 'explainable_ai' %}active{% endif %}">
+                <i class="bi bi-lightbulb-fill"></i>
+                <span>Explainable AI (XAI)</span>
+            </a>
+            <a href="{{ url_for('trust_scores') }}" class="sidebar-link {% if request.endpoint == 'trust_scores' %}active{% endif %}">
+                <i class="bi bi-award-fill"></i>
+                <span>Dependency Trust Scores</span>
+            </a>
+            <a href="{{ url_for('incident_response') }}" class="sidebar-link {% if request.endpoint == 'incident_response' %}active{% endif %}">
+                <i class="bi bi-shield-exclamation"></i>
+                <span>Incident Response</span>
+            </a>
+
+            <div class="nav-section-label mt-3">Threat Intelligence</div>
+            <a href="{{ url_for('threat_db') }}" class="sidebar-link {% if request.endpoint == 'threat_db' %}active{% endif %}">
+                <i class="bi bi-database-fill-exclamation"></i>
+                <span>Detection Database</span>
+            </a>
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <div class="text-truncate">
+                    <div class="small fw-semibold text-white">{{ session.get('full_name') }}</div>
+                    <div class="text-muted" style="font-size: 0.75rem;">@{{ session.get('username') }}</div>
+                </div>
+                <span class="status-pill pill-safe"><i class="bi bi-circle-fill" style="font-size: 0.45rem;"></i> Active</span>
+            </div>
+            <form action="{{ url_for('logout') }}" method="POST">
+                <button type="submit" class="btn btn-outline-danger btn-sm w-100">
+                    <i class="bi bi-box-arrow-right me-1"></i> Sign Out
+                </button>
+            </form>
+        </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-content">
+        <header class="topbar">
+            <div class="d-flex align-items-center gap-3">
+                <button class="btn btn-outline-secondary btn-sm d-lg-none" id="sidebarToggle" type="button">
+                    <i class="bi bi-list"></i>
+                </button>
+                <div>
+                    <h5 class="mb-0 fw-semibold text-white">{% block page_title %}Security Console{% endblock %}</h5>
+                    <small class="text-muted">{% block page_subtitle %}Dependency Integrity &amp; Threat Analysis{% endblock %}</small>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <a href="{{ url_for('upload') }}" class="btn btn-cyber btn-sm">
+                    <i class="bi bi-plus-circle me-1"></i> New Scan
+                </a>
+            </div>
+        </header>
+
+        <main class="page-container">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        <div class="alert alert-{{ category }} alert-dismissible fade show border-0 shadow-sm" role="alert">
+                            {{ message }}
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+</div>
+{% else %}
+    <div class="auth-wrapper">
+        {% block auth_content %}{% endblock %}
+    </div>
+{% endif %}
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+<script src="{{ url_for('static', filename='js/script.js') }}"></script>
+{% block extra_scripts %}{% endblock %}
+</body>
+</html>

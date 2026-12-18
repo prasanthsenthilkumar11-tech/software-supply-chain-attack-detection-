@@ -1,0 +1,616 @@
+{% extends "base.html" %}
+{% block title %}Security Dashboard | SupplyChainGuard{% endblock %}
+{% block page_title %}Security Overview Dashboard{% endblock %}
+{% block page_subtitle %}Real-time supply chain risk posture, integrity telemetry, and recent scans{% endblock %}
+
+{% block content %}
+<!-- Summary Cards (8 Metrics: Core + AI/ML/Trust/Incident) -->
+<div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <div class="stat-label mb-1">Total Dependencies</div>
+                    <div class="stat-value">{{ totals.total_deps }}</div>
+                    <div class="small text-muted mt-1">Across {{ totals.total_scans }} scan(s)</div>
+                </div>
+                <div class="stat-icon" style="background: rgba(6, 182, 212, 0.15); color: #22d3ee;">
+                    <i class="bi bi-boxes"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <div class="stat-label mb-1">Safe Dependencies</div>
+                    <div class="stat-value text-success">{{ totals.safe_deps }}</div>
+                    <div class="small text-muted mt-1">No threats or CVEs matched</div>
+                </div>
+                <div class="stat-icon" style="background: rgba(16, 185, 129, 0.15); color: #34d399;">
+                    <i class="bi bi-shield-check"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <div class="stat-label mb-1">Suspicious &amp; Malicious</div>
+                    <div class="stat-value text-warning">{{ totals.suspicious_deps + totals.malicious_deps }}</div>
+                    <div class="small text-muted mt-1">{{ totals.malicious_deps }} malicious, {{ totals.suspicious_deps }} indicators</div>
+                </div>
+                <div class="stat-icon" style="background: rgba(245, 158, 11, 0.15); color: #fbbf24;">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <div class="stat-label mb-1">Vulnerable Packages</div>
+                    <div class="stat-value text-danger">{{ totals.vulnerable_deps }}</div>
+                    <div class="small text-muted mt-1">{{ totals.outdated_deps }} outdated detected</div>
+                </div>
+                <div class="stat-icon" style="background: rgba(239, 68, 68, 0.15); color: #f87171;">
+                    <i class="bi bi-bug-fill"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Row 2: 4 Advanced Metrics -->
+    <div class="col-sm-6 col-xl-3">
+        <a href="{{ url_for('ai_predictions') }}" class="text-decoration-none">
+            <div class="stat-card">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <div class="stat-label mb-1">AI Threat Predictions</div>
+                        <div class="stat-value text-info">{{ totals.ai_flagged_deps }}</div>
+                        <div class="small text-muted mt-1">Flagged of {{ totals.ai_total_preds }} ML-analyzed</div>
+                    </div>
+                    <div class="stat-icon" style="background: rgba(6, 182, 212, 0.15); color: #38bdf8;">
+                        <i class="bi bi-cpu-fill"></i>
+                    </div>
+                </div>
+            </div>
+        </a>
+    </div>
+
+    <div class="col-sm-6 col-xl-3">
+        <a href="{{ url_for('anomaly_detection') }}" class="text-decoration-none">
+            <div class="stat-card">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <div class="stat-label mb-1">Detected Anomalies</div>
+                        <div class="stat-value text-warning">{{ totals.anomalies_detected }}</div>
+                        <div class="small text-muted mt-1">Manifest behaviour transitions</div>
+                    </div>
+                    <div class="stat-icon" style="background: rgba(245, 158, 11, 0.15); color: #fbbf24;">
+                        <i class="bi bi-activity"></i>
+                    </div>
+                </div>
+            </div>
+        </a>
+    </div>
+
+    <div class="col-sm-6 col-xl-3">
+        <a href="{{ url_for('trust_scores') }}" class="text-decoration-none">
+            <div class="stat-card">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <div class="stat-label mb-1">Avg Dependency Trust</div>
+                        <div class="stat-value text-success">
+                            {{ totals.avg_trust_score if totals.avg_trust_score is not none else '--' }}<span class="fs-6 text-muted">/100</span>
+                        </div>
+                        <div class="small text-muted mt-1">Continuous trust scoring</div>
+                    </div>
+                    <div class="stat-icon" style="background: rgba(16, 185, 129, 0.15); color: #34d399;">
+                        <i class="bi bi-award-fill"></i>
+                    </div>
+                </div>
+            </div>
+        </a>
+    </div>
+
+    <div class="col-sm-6 col-xl-3">
+        <a href="{{ url_for('incident_response') }}" class="text-decoration-none">
+            <div class="stat-card">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <div class="stat-label mb-1">Open Security Incidents</div>
+                        <div class="stat-value text-danger">{{ totals.open_incidents }}</div>
+                        <div class="small text-muted mt-1">Automated triage &amp; quarantine</div>
+                    </div>
+                    <div class="stat-icon" style="background: rgba(239, 68, 68, 0.15); color: #f87171;">
+                        <i class="bi bi-shield-exclamation"></i>
+                    </div>
+                </div>
+            </div>
+        </a>
+    </div>
+</div>
+
+<!-- Integrity Status Banner -->
+<div class="cyber-card mb-4">
+    <div class="cyber-card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div class="d-flex align-items-center gap-3">
+            <div class="stat-icon" style="background: rgba(59, 130, 246, 0.15); color: #60a5fa;">
+                <i class="bi bi-fingerprint"></i>
+            </div>
+            <div>
+                <div class="small text-muted text-uppercase fw-semibold">Latest Integrity Verification Status (SHA-256)</div>
+                {% if latest_integrity %}
+                    <div class="fw-semibold text-white">
+                        {{ latest_integrity.project_name }} ({{ latest_integrity.filename }}) —
+                        <span class="ms-1 {% if 'Modified' in latest_integrity.integrity_status %}text-danger{% elif 'Verified' in latest_integrity.integrity_status %}text-success{% else %}text-info{% endif %}">
+                            {{ latest_integrity.integrity_status }}
+                        </span>
+                    </div>
+                    <div class="small text-muted">Recorded at {{ latest_integrity.recorded_at }}</div>
+                {% else %}
+                    <div class="text-muted">No dependency files verified yet. Upload a dependency manifest to record a SHA-256 baseline.</div>
+                {% endif %}
+            </div>
+        </div>
+        <a href="{{ url_for('upload') }}" class="btn btn-outline-info btn-sm">
+            <i class="bi bi-upload me-1"></i> Upload &amp; Verify File
+        </a>
+    </div>
+</div>
+
+<!-- Charts Section -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-4">
+        <div class="cyber-card h-100">
+            <div class="cyber-card-header">
+                <span class="fw-semibold text-white"><i class="bi bi-pie-chart-fill text-info me-2"></i>Dependency Risk Breakdown</span>
+            </div>
+            <div class="cyber-card-body d-flex align-items-center justify-content-center" style="min-height: 260px;">
+                {% if totals.total_deps > 0 %}
+                    <canvas id="riskChart"></canvas>
+                {% else %}
+                    <p class="text-muted small mb-0">Run your first scan to populate risk distribution.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="cyber-card h-100">
+            <div class="cyber-card-header">
+                <span class="fw-semibold text-white"><i class="bi bi-bar-chart-fill text-danger me-2"></i>Vulnerability Severities</span>
+            </div>
+            <div class="cyber-card-body d-flex align-items-center justify-content-center" style="min-height: 260px;">
+                {% if totals.total_deps > 0 %}
+                    <canvas id="severityChart"></canvas>
+                {% else %}
+                    <p class="text-muted small mb-0">Vulnerability severity breakdown appears after scanning.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="cyber-card h-100">
+            <div class="cyber-card-header">
+                <span class="fw-semibold text-white"><i class="bi bi-activity text-success me-2"></i>Recent Scan Trends</span>
+            </div>
+            <div class="cyber-card-body d-flex align-items-center justify-content-center" style="min-height: 260px;">
+                {% if recent_scans %}
+                    <canvas id="trendChart"></canvas>
+                {% else %}
+                    <p class="text-muted small mb-0">Scan trend history appears once scans are recorded.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Advanced AI / Trust / Anomaly Charts -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-4">
+        <div class="cyber-card h-100">
+            <div class="cyber-card-header">
+                <span class="fw-semibold text-white"><i class="bi bi-cpu-fill text-info me-2"></i>AI Threat Predictions</span>
+                <a href="{{ url_for('ai_predictions') }}" class="btn btn-sm btn-outline-info">Details</a>
+            </div>
+            <div class="cyber-card-body d-flex align-items-center justify-content-center" style="min-height: 240px;">
+                {% if totals.ai_total_preds > 0 %}
+                    <canvas id="aiChart"></canvas>
+                {% else %}
+                    <p class="text-muted small mb-0">Run a scan to generate AI threat predictions.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="cyber-card h-100">
+            <div class="cyber-card-header">
+                <span class="fw-semibold text-white"><i class="bi bi-award-fill text-success me-2"></i>Dependency Trust Scores</span>
+                <a href="{{ url_for('trust_scores') }}" class="btn btn-sm btn-outline-info">Ledger</a>
+            </div>
+            <div class="cyber-card-body d-flex align-items-center justify-content-center" style="min-height: 240px;">
+                {% if totals.ai_total_preds > 0 %}
+                    <canvas id="trustChart"></canvas>
+                {% else %}
+                    <p class="text-muted small mb-0">Run a scan to calculate dependency trust scores.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="cyber-card h-100">
+            <div class="cyber-card-header">
+                <span class="fw-semibold text-white"><i class="bi bi-graph-up-arrow text-warning me-2"></i>Behaviour Anomaly Detection</span>
+                <a href="{{ url_for('anomaly_detection') }}" class="btn btn-sm btn-outline-info">Logs</a>
+            </div>
+            <div class="cyber-card-body d-flex align-items-center justify-content-center" style="min-height: 240px;">
+                {% if chart_data.anomaly_values[0] + chart_data.anomaly_values[1] > 0 %}
+                    <canvas id="anomalyChart"></canvas>
+                {% else %}
+                    <p class="text-muted small mb-0">Run a scan to analyze manifest behaviour.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Interactive Attack Chain Graph (Latest Scan) -->
+<div class="cyber-card mb-4">
+    <div class="cyber-card-header">
+        <span class="fw-semibold text-white"><i class="bi bi-diagram-3-fill text-info me-2"></i>Interactive Attack Chain Graph (Latest Scan)</span>
+        <a href="{{ url_for('attack_chain') }}" class="btn btn-sm btn-outline-info">Full Graph &amp; Impact View</a>
+    </div>
+    <div class="cyber-card-body">
+        {% if attack_graph %}
+            <div id="dashboardAttackGraph" style="width: 100%; min-height: 420px;"></div>
+        {% else %}
+            <p class="text-muted small text-center py-4 mb-0">Upload and scan a project to visualize its dependency attack chain.</p>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Recent Security Alerts & Incident History -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-6">
+        <div class="cyber-card h-100">
+            <div class="cyber-card-header">
+                <span class="fw-semibold text-white"><i class="bi bi-bell-fill text-danger me-2"></i>Recent Security Alerts</span>
+                <a href="{{ url_for('incident_response') }}" class="btn btn-sm btn-outline-secondary">Manage Incidents</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table cyber-table table-hover align-middle">
+                    <thead>
+                        <tr>
+                            <th>Code</th>
+                            <th>Severity</th>
+                            <th>Threat</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if recent_alerts %}
+                            {% for inc in recent_alerts %}
+                            <tr>
+                                <td class="small text-info fw-semibold">{{ inc.incident_code }}</td>
+                                <td>
+                                    <span class="status-pill {% if inc.severity == 'Critical' %}pill-critical{% elif inc.severity == 'High' %}pill-high{% else %}pill-suspicious{% endif %}">
+                                        {{ inc.severity }}
+                                    </span>
+                                </td>
+                                <td class="small text-light">{{ inc.detected_threat }}</td>
+                                <td>
+                                    <span class="status-pill {% if inc.incident_status == 'Resolved' %}pill-safe{% elif inc.incident_status == 'Open' %}pill-malicious{% else %}pill-suspicious{% endif %}">
+                                        {{ inc.incident_status }}
+                                    </span>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="4" class="text-center py-4 text-muted small">No active security alerts recorded.</td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="cyber-card h-100">
+            <div class="cyber-card-header">
+                <span class="fw-semibold text-white"><i class="bi bi-journal-text text-info me-2"></i>Recent Incident Response History</span>
+                <a href="{{ url_for('incident_response') }}" class="btn btn-sm btn-outline-secondary">Full Audit Log</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table cyber-table table-hover align-middle">
+                    <thead>
+                        <tr>
+                            <th>Incident</th>
+                            <th>Action</th>
+                            <th>Actor</th>
+                            <th>Time</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if recent_incident_history %}
+                            {% for h in recent_incident_history %}
+                            <tr>
+                                <td class="small text-info fw-semibold">{{ h.incident_code }}</td>
+                                <td class="small text-light">{{ h.action_taken }}</td>
+                                <td class="small text-muted">{{ h.actor }}</td>
+                                <td class="small text-muted">{{ h.created_at }}</td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="4" class="text-center py-4 text-muted small">No incident response actions logged yet.</td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Scan History Table -->
+<div class="cyber-card">
+    <div class="cyber-card-header">
+        <span class="fw-semibold text-white"><i class="bi bi-clock-history text-info me-2"></i>Recent Scan History</span>
+        <a href="{{ url_for('history') }}" class="btn btn-sm btn-outline-secondary">View All</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table cyber-table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Scan ID</th>
+                    <th>Project</th>
+                    <th>File / Ecosystem</th>
+                    <th>Total</th>
+                    <th>Safe</th>
+                    <th>Malicious / Suspicious</th>
+                    <th>Vulnerable</th>
+                    <th>Integrity</th>
+                    <th>Scanned At</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if recent_scans %}
+                    {% for s in recent_scans %}
+                    <tr>
+                        <td class="fw-semibold text-info">#{{ s.id }}</td>
+                        <td class="fw-semibold text-white">{{ s.project_name }}</td>
+                        <td>
+                            <span class="badge bg-secondary text-uppercase me-1">{{ s.ecosystem }}</span>
+                            <span class="small text-muted">{{ s.original_filename }}</span>
+                        </td>
+                        <td>{{ s.total_dependencies }}</td>
+                        <td><span class="text-success fw-semibold">{{ s.safe_count }}</span></td>
+                        <td>
+                            {% if s.malicious_count > 0 %}
+                                <span class="status-pill pill-malicious me-1">{{ s.malicious_count }} Malicious</span>
+                            {% endif %}
+                            {% if s.suspicious_count > 0 %}
+                                <span class="status-pill pill-suspicious">{{ s.suspicious_count }} Suspicious</span>
+                            {% endif %}
+                            {% if s.malicious_count == 0 and s.suspicious_count == 0 %}
+                                <span class="text-muted">0</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if s.vulnerable_count > 0 %}
+                                <span class="status-pill pill-vulnerable">{{ s.vulnerable_count }} Vuln</span>
+                            {% elif s.vuln_check_completed == 0 %}
+                                <span class="status-pill pill-muted">Not Checked</span>
+                            {% else %}
+                                <span class="text-success">0</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if 'Modified' in s.integrity_status %}
+                                <span class="status-pill pill-malicious">{{ s.integrity_status }}</span>
+                            {% elif 'Verified' in s.integrity_status %}
+                                <span class="status-pill pill-safe">{{ s.integrity_status }}</span>
+                            {% else %}
+                                <span class="status-pill pill-info">{{ s.integrity_status }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="small text-muted">{{ s.scanned_at }}</td>
+                        <td class="text-end">
+                            <a href="{{ url_for('scan_results', scan_id=s.id) }}" class="btn btn-sm btn-outline-info me-1" title="View Scan Results">
+                                <i class="bi bi-eye"></i> View
+                            </a>
+                            <a href="{{ url_for('download_pdf_report', scan_id=s.id) }}" class="btn btn-sm btn-outline-light" title="Download PDF Report">
+                                <i class="bi bi-file-earmark-pdf"></i> PDF
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="10" class="text-center py-5 text-muted">
+                            <i class="bi bi-shield-slash fs-3 d-block mb-2"></i>
+                            No security scans performed yet. <a href="{{ url_for('upload') }}" class="text-info">Upload a dependency file</a> to start.
+                        </td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const chartData = {{ chart_data | tojson }};
+    Chart.defaults.color = "#94a3b8";
+    Chart.defaults.borderColor = "#1f2d45";
+
+    const riskCanvas = document.getElementById("riskChart");
+    if (riskCanvas) {
+        new Chart(riskCanvas, {
+            type: "doughnut",
+            data: {
+                labels: chartData.risk_labels,
+                datasets: [{
+                    data: chartData.risk_values,
+                    backgroundColor: ["#10b981", "#f59e0b", "#ef4444", "#f97316"],
+                    borderColor: "#131c2e",
+                    borderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: "bottom" } }
+            }
+        });
+    }
+
+    const sevCanvas = document.getElementById("severityChart");
+    if (sevCanvas) {
+        new Chart(sevCanvas, {
+            type: "bar",
+            data: {
+                labels: chartData.severity_labels,
+                datasets: [{
+                    label: "Vulnerable Packages",
+                    data: chartData.severity_values,
+                    backgroundColor: ["#ef4444", "#f97316", "#f59e0b", "#06b6d4"],
+                    borderRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+            }
+        });
+    }
+
+    const trendCanvas = document.getElementById("trendChart");
+    if (trendCanvas) {
+        new Chart(trendCanvas, {
+            type: "bar",
+            data: {
+                labels: chartData.recent_labels,
+                datasets: [
+                    {
+                        label: "Safe",
+                        data: chartData.recent_safe,
+                        backgroundColor: "#10b981",
+                        borderRadius: 4
+                    },
+                    {
+                        label: "Flagged / Vulnerable",
+                        data: chartData.recent_risk,
+                        backgroundColor: "#ef4444",
+                        borderRadius: 4
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: { stacked: true },
+                    y: { stacked: true, beginAtZero: true, ticks: { stepSize: 1 } }
+                },
+                plugins: { legend: { position: "bottom" } }
+            }
+        });
+    }
+
+    const aiCanvas = document.getElementById("aiChart");
+    if (aiCanvas) {
+        new Chart(aiCanvas, {
+            type: "bar",
+            data: {
+                labels: chartData.ai_labels,
+                datasets: [{
+                    label: "Dependencies",
+                    data: chartData.ai_values,
+                    backgroundColor: ["#10b981", "#f59e0b", "#f97316", "#ef4444"],
+                    borderRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+            }
+        });
+    }
+
+    const trustCanvas = document.getElementById("trustChart");
+    if (trustCanvas) {
+        new Chart(trustCanvas, {
+            type: "doughnut",
+            data: {
+                labels: chartData.trust_labels,
+                datasets: [{
+                    data: chartData.trust_values,
+                    backgroundColor: ["#10b981", "#06b6d4", "#f59e0b", "#ef4444"],
+                    borderColor: "#131c2e",
+                    borderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: "bottom" } }
+            }
+        });
+    }
+
+    const anomalyCanvas = document.getElementById("anomalyChart");
+    if (anomalyCanvas) {
+        new Chart(anomalyCanvas, {
+            type: "doughnut",
+            data: {
+                labels: chartData.anomaly_labels,
+                datasets: [{
+                    data: chartData.anomaly_values,
+                    backgroundColor: ["#10b981", "#f59e0b"],
+                    borderColor: "#131c2e",
+                    borderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: "bottom" } }
+            }
+        });
+    }
+
+    {% if attack_graph %}
+    const dashGraph = document.getElementById("dashboardAttackGraph");
+    if (dashGraph) {
+        const fig = {{ attack_graph.plotly_json | safe }};
+        fig.layout.height = 420;
+        Plotly.newPlot("dashboardAttackGraph", fig.data, fig.layout, {
+            responsive: true,
+            displaylogo: false
+        });
+    }
+    {% endif %}
+});
+</script>
+{% endblock %}

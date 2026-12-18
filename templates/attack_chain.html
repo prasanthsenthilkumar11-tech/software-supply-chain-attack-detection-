@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}Attack Chain Visualization | SupplyChainGuard{% endblock %}
+{% block page_title %}Interactive Attack Chain Visualization{% endblock %}
+{% block page_subtitle %}NetworkX &amp; Plotly dependency graph highlighting verified relationships and exposed paths{% endblock %}
+
+{% block content %}
+<!-- Scan Selector -->
+<div class="cyber-card mb-4">
+    <div class="cyber-card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div>
+            <div class="small text-muted text-uppercase fw-semibold">Selected Scan Graph</div>
+            {% if active_scan %}
+                <div class="fw-semibold text-white">
+                    Scan #{{ active_scan.id }} — {{ active_scan.project_name }} ({{ active_scan.original_filename }}, {{ active_scan.ecosystem|upper }})
+                </div>
+            {% else %}
+                <div class="text-muted">No scans available yet.</div>
+            {% endif %}
+        </div>
+        <form method="GET" action="{{ url_for('attack_chain') }}" class="d-flex gap-2">
+            <select name="scan_id" class="form-select form-select-sm cyber-input" style="width: 280px;" onchange="this.form.submit()">
+                {% for s in scans %}
+                    <option value="{{ s.id }}" {% if active_scan and active_scan.id == s.id %}selected{% endif %}>
+                        #{{ s.id }} — {{ s.project_name }} ({{ s.original_filename }})
+                    </option>
+                {% endfor %}
+            </select>
+        </form>
+    </div>
+</div>
+
+{% if graph_data %}
+    {% if not graph_data.has_transitive %}
+    <div class="alert alert-info border-0 shadow-sm d-flex align-items-start gap-2 mb-4 py-2" role="alert">
+        <i class="bi bi-info-circle-fill mt-1"></i>
+        <div class="small">
+            <strong>Verified Relationship Notice:</strong> Transitive registry dependency metadata was not available for this scan (e.g., offline scan mode or leaf dependencies). Only verified direct manifest declarations are shown—attack paths are <strong>never fabricated</strong>.
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Graph Metrics -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <div class="stat-card text-center">
+                <div class="stat-label">Graph Nodes</div>
+                <div class="stat-value text-info">{{ graph_data.total_nodes }}</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="stat-card text-center">
+                <div class="stat-label">Verified Dependency Edges</div>
+                <div class="stat-value text-white">{{ graph_data.total_edges }}</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="stat-card text-center">
+                <div class="stat-label">Flagged Nodes in Chain</div>
+                <div class="stat-value text-danger">{{ graph_data.flagged_count }}</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Interactive Plotly Graph -->
+    <div class="cyber-card mb-4">
+        <div class="cyber-card-header">
+            <span class="fw-semibold text-white"><i class="bi bi-diagram-3-fill text-info me-2"></i>Interactive Dependency &amp; Attack Chain Graph</span>
+            <span class="small text-muted">Hover over nodes for details; drag/zoom to inspect</span>
+        </div>
+        <div class="cyber-card-body">
+            <div id="attackChainPlot" style="width: 100%; min-height: 490px;"></div>
+        </div>
+    </div>
+
+    <!-- Dependency Impact Analysis -->
+    <div class="cyber-card mb-4">
+        <div class="cyber-card-header">
+            <span class="fw-semibold text-white"><i class="bi bi-signpost-split-fill text-danger me-2"></i>Dependency Impact Analysis (Exposed Paths)</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table cyber-table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Target Package</th>
+                        <th>Status</th>
+                        <th>Severity</th>
+                        <th>Verified Exposure Path</th>
+                        <th>Downstream Transitive Nodes</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% if graph_data.affected_paths %}
+                        {% for ap in graph_data.affected_paths %}
+                        <tr>
+                            <td class="fw-semibold text-white">{{ ap.target }}</td>
+                            <td>
+                                {% if ap.status == 'Malicious' %}
+                                    <span class="status-pill pill-malicious">Malicious</span>
+                                {% elif ap.status == 'Vulnerable' %}
+                                    <span class="status-pill pill-vulnerable">Vulnerable</span>
+                                {% else %}
+                                    <span class="status-pill pill-suspicious">Suspicious</span>
+                                {% endif %}
+                            </td>
+                            <td>{{ ap.severity }}</td>
+                            <td><code class="text-info">{{ ap.path }}</code></td>
+                            <td class="small text-muted">
+                                {% if ap.downstream_nodes %}
+                                    {{ ap.downstream_nodes | join(', ') }}
+                                {% else %}
+                                    None observed
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                        <tr>
+                            <td colspan="5" class="text-center py-4 text-success">
+                                <i class="bi bi-shield-check me-1"></i> No vulnerable or malicious dependency paths detected in this scan.
+                            </td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+{% else %}
+    <div class="cyber-card">
+        <div class="cyber-card-body text-center py-5 text-muted">
+            <i class="bi bi-diagram-3 fs-1 d-block mb-2"></i>
+            No dependency relationship graph available yet. <a href="{{ url_for('upload') }}" class="text-info">Upload and scan a project</a> to build its attack chain graph.
+        </div>
+    </div>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+{% if graph_data %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const figData = {{ graph_data.plotly_json | safe }};
+    Plotly.newPlot("attackChainPlot", figData.data, figData.layout, {
+        responsive: true,
+        displaylogo: false
+    });
+});
+</script>
+{% endif %}
+{% endblock %}

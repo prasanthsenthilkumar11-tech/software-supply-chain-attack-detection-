@@ -1,0 +1,29 @@
+# Python virtual environments & caches
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.matplotlib_cache/
+
+# Secrets & environment variables
+.env
+.flask_secret
+
+# Runtime SQLite database & generated artifacts
+security_scans.db
+*.db-journal
+uploads/*
+!uploads/.gitkeep
+reports/*
+!reports/.gitkeep
+quarantine/*
+!quarantine/.gitkeep
+models/*.joblib
+models/training_dataset.csv
+
+# IDE & OS metadata
+.vscode/
+.DS_Store
+Thumbs.db

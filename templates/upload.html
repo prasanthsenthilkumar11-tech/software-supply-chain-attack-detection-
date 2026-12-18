@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}Upload & Scan Project | SupplyChainGuard{% endblock %}
+{% block page_title %}Upload &amp; Scan Dependency Manifest{% endblock %}
+{% block page_subtitle %}Static inspection of requirements.txt and package.json (no packages are installed or executed){% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Step 1: Upload Form -->
+    <div class="col-lg-5">
+        <div class="cyber-card h-100">
+            <div class="cyber-card-header">
+                <span class="fw-semibold text-white"><i class="bi bi-cloud-arrow-up text-info me-2"></i>Step 1: Upload Dependency File</span>
+            </div>
+            <div class="cyber-card-body">
+                <form method="POST" action="{{ url_for('upload') }}" enctype="multipart/form-data">
+                    <div class="mb-3">
+                        <label for="project_name" class="form-label small text-muted fw-semibold">Project Name</label>
+                        <input type="text" class="form-control cyber-input" id="project_name" name="project_name"
+                               placeholder="e.g., E-Commerce Backend API"
+                               value="{{ uploaded_project.project_name if uploaded_project else '' }}" required>
+                        <div class="form-text text-muted small">
+                            Reuse the same Project Name &amp; filename across uploads to verify SHA-256 file integrity over time.
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small text-muted fw-semibold">Dependency File (requirements.txt or package.json)</label>
+                        <div class="upload-dropzone" id="uploadDropzone">
+                            <i class="bi bi-file-earmark-code fs-1 text-info d-block mb-2"></i>
+                            <div class="fw-semibold text-white">Click to browse or drag &amp; drop file</div>
+                            <div class="small text-muted mt-1" id="selectedFileName">Supported: .txt (PyPI) &amp; .json (npm) — Max 2 MB</div>
+                            <input type="file" class="d-none" id="dependency_file" name="dependency_file" accept=".txt,.json" required>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-cyber w-100 py-2">
+                        <i class="bi bi-check2-circle me-1"></i> Upload &amp; Validate File
+                    </button>
+                </form>
+
+                <hr class="border-secondary my-4">
+                <div class="small text-muted">
+                    <div class="fw-semibold text-white mb-2"><i class="bi bi-shield-lock text-success me-1"></i> Safe Static Processing Guarantees</div>
+                    <ul class="ps-3 mb-0">
+                        <li>Uploaded files are never executed or imported.</li>
+                        <li>Dependencies are never installed via pip or npm.</li>
+                        <li>SHA-256 hash is computed immediately upon validation.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Step 2: Uploaded Project Info & Scan Confirmation -->
+    <div class="col-lg-7">
+        <div class="cyber-card h-100">
+            <div class="cyber-card-header">
+                <span class="fw-semibold text-white"><i class="bi bi-clipboard2-check text-info me-2"></i>Step 2: Project Verification &amp; Scan Confirmation</span>
+                {% if uploaded_project %}
+                    <span class="status-pill pill-safe">Validated</span>
+                {% else %}
+                    <span class="status-pill pill-muted">Awaiting Upload</span>
+                {% endif %}
+            </div>
+            <div class="cyber-card-body">
+                {% if uploaded_project %}
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <div class="small text-muted">Project Name</div>
+                            <div class="fw-semibold text-white">{{ uploaded_project.project_name }}</div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="small text-muted">Ecosystem</div>
+                            <span class="badge bg-info text-dark text-uppercase">{{ uploaded_project.ecosystem }}</span>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="small text-muted">File Size</div>
+                            <div class="text-white">{{ uploaded_project.file_size }} bytes</div>
+                        </div>
+                        <div class="col-12">
+                            <div class="small text-muted">Original Filename</div>
+                            <div class="text-white">{{ uploaded_project.original_filename }}</div>
+                        </div>
+                        <div class="col-12">
+                            <div class="small text-muted mb-1">Computed SHA-256 File Hash</div>
+                            <div class="hash-box">{{ uploaded_project.file_hash }}</div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <div class="small text-muted fw-semibold mb-2">
+                            Parsed Dependencies Preview ({{ preview_deps|length }} detected)
+                        </div>
+                        <div class="table-responsive" style="max-height: 220px; overflow-y: auto;">
+                            <table class="table cyber-table table-sm">
+                                <thead>
+                                    <tr>
+                                        <th>#</th>
+                                        <th>Package Name</th>
+                                        <th>Declared Version</th>
+                                        <th>Exact Pinned</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for dep in preview_deps %}
+                                    <tr>
+                                        <td class="text-muted">{{ loop.index }}</td>
+                                        <td class="fw-semibold text-white">{{ dep.package_name }}</td>
+                                        <td><code>{{ dep.declared_version }}</code></td>
+                                        <td>
+                                            {% if dep.normalized_version %}
+                                                <span class="text-success">{{ dep.normalized_version }}</span>
+                                            {% else %}
+                                                <span class="text-warning small">Unpinned / Range</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <form method="POST" action="{{ url_for('run_scan', project_id=uploaded_project.id) }}" id="confirmScanForm" class="border-top border-secondary pt-3">
+                        <div class="form-check form-switch mb-3">
+                            <input class="form-check-input" type="checkbox" role="switch" id="check_online" name="check_online" value="1" checked>
+                            <label class="form-check-label small text-light" for="check_online">
+                                Enable live online checks (OSV.dev vulnerability API + PyPI/npm latest version lookup)
+                            </label>
+                        </div>
+                        <button type="submit" id="confirmScanBtn" class="btn btn-cyber btn-lg w-100">
+                            <i class="bi bi-radar me-2"></i>Confirm &amp; Run Supply Chain Security Scan
+                        </button>
+                    </form>
+                {% else %}
+                    <div class="text-center py-5 text-muted">
+                        <i class="bi bi-shield-exclamation fs-1 d-block mb-3 text-secondary"></i>
+                        <h6 class="text-white">No Project Uploaded Yet</h6>
+                        <p class="small mx-auto" style="max-width: 420px;">
+                            Upload a <code>requirements.txt</code> or <code>package.json</code> file on the left to inspect its SHA-256 hash and dependency list before confirming the scan.
+                        </p>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

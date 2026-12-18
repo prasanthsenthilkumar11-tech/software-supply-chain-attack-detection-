@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}Automated Incident Response | SupplyChainGuard{% endblock %}
+{% block page_title %}Automated Incident Response &amp; Quarantine{% endblock %}
+{% block page_subtitle %}Safe automated alerts, controlled scan quarantine, workflow approval blocking, and administrator resolution{% endblock %}
+
+{% block content %}
+<!-- Safe Automation Guarantee -->
+<div class="alert alert-info border-0 shadow-sm d-flex align-items-start gap-2 mb-4 py-2" role="alert">
+    <i class="bi bi-shield-lock-fill mt-1"></i>
+    <div class="small">
+        <strong>Safe Response Controls:</strong> Automated actions only copy flagged manifests into the controlled <code>quarantine/</code> directory, block flagged dependencies from workflow approval, and create incident reports. Original files, external projects, and OS packages are <strong>never deleted or modified</strong>.
+    </div>
+</div>
+
+<!-- Summary Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-xl-3">
+        <div class="stat-card">
+            <div class="stat-label mb-1">Open Incidents</div>
+            <div class="stat-value text-danger">{{ counts.Open }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="stat-card">
+            <div class="stat-label mb-1">Under Review</div>
+            <div class="stat-value text-warning">{{ counts['Under Review'] }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="stat-card">
+            <div class="stat-label mb-1">Resolved Incidents</div>
+            <div class="stat-value text-success">{{ counts.Resolved }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="stat-card">
+            <div class="stat-label mb-1">Quarantined Records</div>
+            <div class="stat-value text-info">{{ counts.Quarantined }}</div>
+        </div>
+    </div>
+</div>
+
+<!-- Active & Historical Incidents Table -->
+<div class="cyber-card mb-4">
+    <div class="cyber-card-header flex-wrap">
+        <span class="fw-semibold text-white"><i class="bi bi-shield-exclamation text-danger me-2"></i>Security Incidents ({{ incidents|length }})</span>
+        <form method="GET" action="{{ url_for('incident_response') }}">
+            <select name="status" class="form-select form-select-sm cyber-input" style="width: 180px;" onchange="this.form.submit()">
+                <option value="ALL" {% if status_filter == 'ALL' %}selected{% endif %}>All Statuses</option>
+                <option value="Open" {% if status_filter == 'Open' %}selected{% endif %}>Open</option>
+                <option value="Under Review" {% if status_filter == 'Under Review' %}selected{% endif %}>Under Review</option>
+                <option value="Resolved" {% if status_filter == 'Resolved' %}selected{% endif %}>Resolved</option>
+                <option value="Dismissed" {% if status_filter == 'Dismissed' %}selected{% endif %}>Dismissed</option>
+            </select>
+        </form>
+    </div>
+    <div class="table-responsive">
+        <table class="table cyber-table table-hover align-top">
+            <thead>
+                <tr>
+                    <th>Incident ID</th>
+                    <th>Severity &amp; Threat</th>
+                    <th>Affected Dependency</th>
+                    <th>Automated Action &amp; Recommendation</th>
+                    <th>Status</th>
+                    <th>Administrator Review</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if incidents %}
+                    {% for inc in incidents %}
+                    <tr>
+                        <td class="small">
+                            <div class="fw-semibold text-info">{{ inc.incident_code }}</div>
+                            <div class="text-muted">Scan #{{ inc.scan_id }} ({{ inc.project_name }})</div>
+                            <div class="text-muted">{{ inc.created_at }}</div>
+                        </td>
+                        <td style="min-width: 220px;">
+                            <span class="status-pill {% if inc.severity == 'Critical' %}pill-critical{% elif inc.severity == 'High' %}pill-high{% elif inc.severity == 'Medium' %}pill-suspicious{% else %}pill-info{% endif %} mb-1">
+                                {{ inc.severity }}
+                            </span>
+                            <div class="small text-white fw-semibold">{{ inc.detected_threat }}</div>
+                        </td>
+                        <td>
+                            <code>{{ inc.affected_dependency }}</code>
+                            <div class="mt-1">
+                                {% if inc.is_quarantined %}
+                                    <span class="status-pill pill-malicious">Quarantined</span>
+                                {% endif %}
+                                {% if inc.approval_blocked %}
+                                    <span class="status-pill pill-suspicious mt-1">Approval Blocked</span>
+                                {% endif %}
+                            </div>
+                        </td>
+                        <td class="small" style="min-width: 250px;">
+                            <div class="text-info mb-1"><strong>Safe Action:</strong> {{ inc.automated_safe_action }}</div>
+                            <div class="text-success"><strong>Remediation:</strong> {{ inc.recommended_action }}</div>
+                            {% if inc.resolution_notes %}
+                                <div class="text-muted mt-1"><strong>Admin Note:</strong> {{ inc.resolution_notes }}</div>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if inc.incident_status == 'Open' %}
+                                <span class="status-pill pill-malicious">Open</span>
+                            {% elif inc.incident_status == 'Under Review' %}
+                                <span class="status-pill pill-suspicious">Under Review</span>
+                            {% elif inc.incident_status == 'Resolved' %}
+                                <span class="status-pill pill-safe">Resolved</span>
+                            {% else %}
+                                <span class="status-pill pill-muted">Dismissed</span>
+                            {% endif %}
+                        </td>
+                        <td style="min-width: 230px;">
+                            <form method="POST" action="{{ url_for('incident_update', incident_id=inc.id) }}" class="d-flex flex-column gap-1">
+                                <select name="new_status" class="form-select form-select-sm cyber-input">
+                                    <option value="Under Review" {% if inc.incident_status == 'Under Review' %}selected{% endif %}>Mark Under Review</option>
+                                    <option value="Resolved" {% if inc.incident_status == 'Resolved' %}selected{% endif %}>Mark Resolved</option>
+                                    <option value="Dismissed" {% if inc.incident_status == 'Dismissed' %}selected{% endif %}>Dismiss</option>
+                                    <option value="Open" {% if inc.incident_status == 'Open' %}selected{% endif %}>Reopen</option>
+                                </select>
+                                <input type="text" name="notes" class="form-control form-control-sm cyber-input" placeholder="Review/resolution notes...">
+                                <div class="d-flex gap-1 mt-1">
+                                    <button type="submit" class="btn btn-sm btn-cyber flex-grow-1">Update</button>
+                                    <a href="{{ url_for('download_incident_pdf', incident_id=inc.id) }}" class="btn btn-sm btn-outline-light" title="Download Incident PDF">
+                                        <i class="bi bi-file-earmark-pdf"></i>
+                                    </a>
+                                </div>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="6" class="text-center py-5 text-muted">
+                            No security incidents recorded matching this filter.
+                        </td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Incident Response History Audit Log -->
+<div class="cyber-card">
+    <div class="cyber-card-header">
+        <span class="fw-semibold text-white"><i class="bi bi-clock-history text-info me-2"></i>Incident Response Audit History</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table cyber-table table-hover">
+            <thead>
+                <tr>
+                    <th>Incident ID</th>
+                    <th>Dependency</th>
+                    <th>Action Taken</th>
+                    <th>Status Change</th>
+                    <th>Actor</th>
+                    <th>Notes</th>
+                    <th>Timestamp</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if history_rows %}
+                    {% for h in history_rows %}
+                    <tr>
+                        <td class="text-info fw-semibold small">{{ h.incident_code }}</td>
+                        <td class="small"><code>{{ h.affected_dependency }}</code></td>
+                        <td class="small text-white">{{ h.action_taken }}</td>
+                        <td class="small">{{ h.previous_status or 'New' }} &rarr; <span class="fw-semibold text-info">{{ h.new_status }}</span></td>
+                        <td class="small text-muted">{{ h.actor }}</td>
+                        <td class="small text-light">{{ h.notes }}</td>
+                        <td class="small text-muted">{{ h.created_at }}</td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="7" class="text-center py-4 text-muted">No incident response history logged yet.</td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
