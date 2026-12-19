@@ -19,9 +19,10 @@ import os
 import re
 import secrets
 import sqlite3
-from datetime import datetime, timedelta
+import time
+from datetime import datetime
 from functools import wraps
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from flask import (
     Flask,
@@ -91,6 +92,7 @@ SECRET_FILE = os.path.join(DATA_DIR, ".flask_secret")
 
 ALLOWED_EXTENSIONS = {"txt", "json"}
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB
+SESSION_IDLE_TIMEOUT_SECONDS = 1800  # 30 minutes idle session timeout
 
 
 def _get_secret_key() -> str:
@@ -149,7 +151,7 @@ def create_app() -> Flask:
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
+    app.config["SESSION_COOKIE_NAME"] = "ssc_session"
     if os.environ.get("RENDER") or os.environ.get("RAILWAY_ENVIRONMENT"):
         app.config["SESSION_COOKIE_SECURE"] = True
 
@@ -181,17 +183,78 @@ def create_app() -> Flask:
             raise ValueError("Invalid file path detected (path traversal blocked).")
         return target_real
 
+    def _get_authenticated_user() -> Optional[Dict[str, Any]]:
+        """
+        Validate that the current Flask session has a valid, non-expired user_id
+        that still exists in the SQLite users table. Clears invalid/ghost sessions.
+        """
+        user_id = session.get("user_id")
+        if not user_id:
+            return None
+
+        now_ts = int(time.time())
+        last_active = session.get("last_active")
+        if last_active is None or (now_ts - int(last_active)) > SESSION_IDLE_TIMEOUT_SECONDS:
+            logger.info("Session expired due to inactivity; clearing session.")
+            session.clear()
+            return None
+
+        conn = get_db_connection()
+        try:
+            row = conn.execute(
+                "SELECT id, username, full_name FROM users WHERE id = ?;",
+                (user_id,),
+            ).fetchone()
+        except sqlite3.Error as exc:
+            logger.error("Database error validating active session: %s", exc)
+            return None
+        finally:
+            conn.close()
+
+        if row is None:
+            logger.warning(
+                "Cleared stale/ghost session for missing user_id=%s (DB may have reset).",
+                user_id,
+            )
+            session.clear()
+            return None
+
+        session["last_active"] = now_ts
+        return dict(row)
+
     def login_required(view_func):
         """Decorator protecting routes that require an authenticated user session."""
 
         @wraps(view_func)
         def wrapped_view(*args, **kwargs):
-            if "user_id" not in session:
+            if _get_authenticated_user() is None:
                 flash("Please log in to access the security platform.", "warning")
                 return redirect(url_for("login"))
             return view_func(*args, **kwargs)
 
         return wrapped_view
+
+    @app.before_request
+    def enforce_authentication():
+        """Defense-in-depth guard ensuring no non-public route bypasses authentication."""
+        public_endpoints = {"index", "login", "register", "logout", "health_check", "static"}
+        if request.endpoint is None or request.endpoint in public_endpoints:
+            return None
+        if _get_authenticated_user() is None:
+            flash("Please log in to access the security platform.", "warning")
+            return redirect(url_for("login"))
+        return None
+
+    @app.after_request
+    def add_security_cache_headers(response):
+        """Prevent caching of authenticated pages so browser Back cannot expose them after logout."""
+        if request.endpoint != "static":
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0, private"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        return response
 
     @app.errorhandler(RequestEntityTooLarge)
     def handle_file_too_large(_error):
@@ -203,13 +266,13 @@ def create_app() -> Flask:
     # ------------------------------------------------------------------
     @app.route("/")
     def index():
-        if "user_id" in session:
+        if _get_authenticated_user() is not None:
             return redirect(url_for("dashboard"))
         return redirect(url_for("login"))
 
     @app.route("/register", methods=["GET", "POST"])
     def register():
-        if "user_id" in session:
+        if _get_authenticated_user() is not None:
             return redirect(url_for("dashboard"))
 
         if request.method == "POST":
@@ -282,7 +345,7 @@ def create_app() -> Flask:
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
-        if "user_id" in session:
+        if _get_authenticated_user() is not None:
             return redirect(url_for("dashboard"))
 
         if request.method == "POST":
@@ -340,10 +403,11 @@ def create_app() -> Flask:
                 return render_template("login.html")
 
             session.clear()
-            session.permanent = True
+            session.permanent = False
             session["user_id"] = user["id"]
             session["username"] = user["username"]
             session["full_name"] = user["full_name"]
+            session["last_active"] = int(time.time())
             logger.info("Login succeeded for user_id=%s.", user["id"])
             flash(f"Welcome back, {user['full_name']}!", "success")
             return redirect(url_for("dashboard"))
@@ -352,9 +416,19 @@ def create_app() -> Flask:
 
     @app.route("/logout", methods=["POST", "GET"])
     def logout():
+        user_id = session.get("user_id")
         session.clear()
+        if user_id:
+            logger.info("User logged out cleanly (user_id=%s).", user_id)
         flash("You have been securely logged out.", "info")
-        return redirect(url_for("login"))
+        response = redirect(url_for("login"))
+        response.delete_cookie(
+            app.config.get("SESSION_COOKIE_NAME", "ssc_session"),
+            path="/",
+            httponly=True,
+            samesite="Lax",
+        )
+        return response
 
     # ------------------------------------------------------------------
     # Module 7: Security Dashboard

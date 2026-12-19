@@ -172,7 +172,7 @@ class TestSupplyChainSystem(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIn(b"Account created successfully", resp.data)
 
-        # 2. Login (username) and verify persistent session + re-init DB preserves user
+        # 2. Login (username) and verify browser-session cookie + re-init DB preserves user
         resp = self.client.post(
             "/login",
             data={"username": "analyst1", "password": "StrongPassword123"},
@@ -180,9 +180,11 @@ class TestSupplyChainSystem(unittest.TestCase):
         )
         self.assertEqual(resp.status_code, 200)
         self.assertIn(b"Security Overview Dashboard", resp.data)
+        self.assertIn("no-store", resp.headers.get("Cache-Control", ""))
         with self.client.session_transaction() as sess:
-            self.assertTrue(sess.permanent)
+            self.assertFalse(sess.permanent)
             self.assertEqual(sess["username"], "analyst1")
+            self.assertIn("last_active", sess)
 
         # Simulate app restart / repeated init_db() — user must still exist & log in by email
         init_db(self.test_db)
@@ -388,6 +390,117 @@ class TestSupplyChainSystem(unittest.TestCase):
             {"behaviour_status": "Normal Behaviour"}, explained[1], db_path=self.test_db
         )
         self.assertLess(t_mal["trust_score"], 40.0)
+
+    def test_authentication_and_authorization_enforcement(self):
+        # 1. Unauthenticated direct URL access must redirect to /login for EVERY protected route
+        protected_get_routes = [
+            "/dashboard",
+            "/upload",
+            "/results/1",
+            "/history",
+            "/threat-db",
+            "/ai-predictions",
+            "/anomaly-detection",
+            "/attack-chain",
+            "/explainable-ai",
+            "/trust-scores",
+            "/incident-response",
+            "/incidents/1/pdf",
+            "/report/1/pdf",
+        ]
+        for route in protected_get_routes:
+            resp = self.client.get(route, follow_redirects=False)
+            self.assertEqual(resp.status_code, 302, f"GET {route} did not redirect!")
+            self.assertIn("/login", resp.headers.get("Location", ""))
+
+        for post_route in ["/scan/1", "/incidents/1/update"]:
+            resp = self.client.post(post_route, follow_redirects=False)
+            self.assertEqual(resp.status_code, 302, f"POST {post_route} did not redirect!")
+            self.assertIn("/login", resp.headers.get("Location", ""))
+
+        # Root '/' redirects to /login when unauthenticated
+        root_resp = self.client.get("/", follow_redirects=False)
+        self.assertEqual(root_resp.status_code, 302)
+        self.assertIn("/login", root_resp.headers.get("Location", ""))
+
+        # 2. Ghost session (user_id not present in SQLite users table) must be rejected & cleared
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 9999
+            sess["username"] = "ghost"
+            sess["last_active"] = 9999999999
+
+        ghost_resp = self.client.get("/dashboard", follow_redirects=False)
+        self.assertEqual(ghost_resp.status_code, 302)
+        self.assertIn("/login", ghost_resp.headers.get("Location", ""))
+
+        # 3. Register User 1 & User 2, test login, cache headers, logout, and cross-user isolation
+        self.client.post(
+            "/register",
+            data={
+                "full_name": "User One",
+                "username": "userone",
+                "email": "userone@example.com",
+                "password": "PasswordOne123",
+                "confirm_password": "PasswordOne123",
+            },
+        )
+        self.client.post(
+            "/login",
+            data={"username": "userone", "password": "PasswordOne123"},
+        )
+        dash_ok = self.client.get("/dashboard")
+        self.assertEqual(dash_ok.status_code, 200)
+        self.assertIn("no-store", dash_ok.headers.get("Cache-Control", ""))
+        self.assertEqual(dash_ok.headers.get("Pragma"), "no-cache")
+
+        # Expired idle session must redirect to /login
+        with self.client.session_transaction() as sess:
+            sess["last_active"] = 1  # epoch 1 -> expired
+        expired_resp = self.client.get("/dashboard", follow_redirects=False)
+        self.assertEqual(expired_resp.status_code, 302)
+        self.assertIn("/login", expired_resp.headers.get("Location", ""))
+
+        # Log in again, upload & scan for User 1, then log out
+        self.client.post(
+            "/login",
+            data={"username": "userone", "password": "PasswordOne123"},
+        )
+        req_sample_path = os.path.join(PROJECT_ROOT, "samples", "sample_safe_requirements.txt")
+        with open(req_sample_path, "rb") as f:
+            self.client.post(
+                "/upload",
+                data={"project_name": "User1SecretProj", "dependency_file": (io.BytesIO(f.read()), "requirements.txt")},
+                content_type="multipart/form-data",
+            )
+        self.client.post("/scan/1", data={"check_online": "0"})
+
+        logout_resp = self.client.post("/logout", follow_redirects=False)
+        self.assertEqual(logout_resp.status_code, 302)
+        self.assertIn("/login", logout_resp.headers.get("Location", ""))
+
+        # After logout, back/direct access to /dashboard or /results/1 must redirect to /login
+        post_logout_dash = self.client.get("/dashboard", follow_redirects=False)
+        self.assertEqual(post_logout_dash.status_code, 302)
+        self.assertIn("/login", post_logout_dash.headers.get("Location", ""))
+
+        # Register & login as User 2 — must NOT be able to view User 1's scan or PDF
+        self.client.post(
+            "/register",
+            data={
+                "full_name": "User Two",
+                "username": "usertwo",
+                "email": "usertwo@example.com",
+                "password": "PasswordTwo123",
+                "confirm_password": "PasswordTwo123",
+            },
+        )
+        self.client.post(
+            "/login",
+            data={"username": "usertwo", "password": "PasswordTwo123"},
+        )
+        cross_res = self.client.get("/results/1", follow_redirects=True)
+        self.assertIn(b"Scan record not found", cross_res.data)
+        self.assertNotIn(b"User1SecretProj", cross_res.data)
 
 
 if __name__ == "__main__":

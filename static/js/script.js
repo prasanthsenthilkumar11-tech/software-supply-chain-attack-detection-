@@ -1,10 +1,17 @@
 /**
  * Client-side interactivity for Software Supply Chain Attack Detection System
+ * - Prevent bfcache restoring protected pages after logout (Back button)
  * - Mobile sidebar toggle
  * - Drag-and-drop file upload feedback
  * - Scan loading spinner state
  * - Results table risk filter & search
  */
+
+window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+        window.location.reload();
+    }
+});
 
 document.addEventListener("DOMContentLoaded", () => {
     // 1. Mobile Sidebar Toggle
