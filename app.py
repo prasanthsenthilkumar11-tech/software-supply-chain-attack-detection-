@@ -14,10 +14,12 @@ Connects all 8 modules:
 """
 
 import json
+import logging
 import os
 import re
 import secrets
-from datetime import datetime
+import sqlite3
+from datetime import datetime, timedelta
 from functools import wraps
 from typing import Any, Dict, List
 
@@ -48,7 +50,13 @@ from attack_visualization import (
     build_dependency_relationships,
     generate_attack_chain_plotly,
 )
-from database import DATA_DIR, get_db_connection, init_db
+import database
+from database import (
+    DATA_DIR,
+    get_db_connection,
+    init_db,
+    is_persistent_storage_configured,
+)
 from detector import (
     DETECTION_LIMITATIONS,
     analyze_package,
@@ -70,6 +78,12 @@ from scanner import (
 from trust_scoring import TRUST_FORMULA_DESCRIPTION, compute_dependency_trust_score
 from vulnerability import analyze_vulnerabilities
 
+logging.basicConfig(
+    level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("supply_chain_app")
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_FOLDER = os.path.join(DATA_DIR, "uploads")
 REPORT_FOLDER = os.path.join(DATA_DIR, "reports")
@@ -80,18 +94,43 @@ MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB
 
 
 def _get_secret_key() -> str:
-    """Load or generate a persistent cryptographic secret key for Flask sessions."""
-    env_key = os.environ.get("FLASK_SECRET_KEY")
+    """
+    Load or atomically generate a persistent cryptographic secret key for Flask sessions.
+    Never logs or exposes the key value.
+    """
+    env_key = (
+        os.environ.get("FLASK_SECRET_KEY") or os.environ.get("SECRET_KEY") or ""
+    ).strip()
     if env_key:
+        logger.info("Flask SECRET_KEY loaded from environment variable.")
         return env_key
+
     if os.path.exists(SECRET_FILE):
         with open(SECRET_FILE, "r", encoding="utf-8") as f:
             key = f.read().strip()
             if key:
+                logger.info("Flask SECRET_KEY loaded from persistent file '%s'.", SECRET_FILE)
                 return key
+
     key = secrets.token_hex(32)
-    with open(SECRET_FILE, "w", encoding="utf-8") as f:
-        f.write(key)
+    try:
+        # Atomic exclusive create prevents multi-process race conditions
+        fd = os.open(SECRET_FILE, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(key)
+        logger.info("Generated new Flask SECRET_KEY file at '%s'.", SECRET_FILE)
+    except FileExistsError:
+        with open(SECRET_FILE, "r", encoding="utf-8") as f:
+            existing = f.read().strip()
+            if existing:
+                return existing
+
+    if os.environ.get("RENDER"):
+        logger.warning(
+            "FLASK_SECRET_KEY env var is not set; using file-backed secret at '%s'. "
+            "Set FLASK_SECRET_KEY in Render Environment Variables for consistency across redeploys.",
+            SECRET_FILE,
+        )
     return key
 
 
@@ -99,6 +138,7 @@ def create_app() -> Flask:
     """Application factory creating and configuring the Flask app."""
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
     os.makedirs(REPORT_FOLDER, exist_ok=True)
+    logger.info("Starting app with DATA_DIR='%s', DB_PATH='%s'", DATA_DIR, database.DB_PATH)
     init_db()
 
     app = Flask(__name__)
@@ -109,13 +149,29 @@ def create_app() -> Flask:
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
     if os.environ.get("RENDER") or os.environ.get("RAILWAY_ENVIRONMENT"):
         app.config["SESSION_COOKIE_SECURE"] = True
 
     @app.route("/health")
     def health_check():
-        """Health check endpoint for cloud hosting platforms (Render / Railway)."""
-        return jsonify({"status": "ok"}), 200
+        """Health check endpoint verifying app and SQLite database connectivity."""
+        try:
+            conn = get_db_connection()
+            try:
+                conn.execute("SELECT 1;").fetchone()
+            finally:
+                conn.close()
+            return jsonify(
+                {
+                    "status": "ok",
+                    "database": "connected",
+                    "persistent_storage": is_persistent_storage_configured(),
+                }
+            ), 200
+        except sqlite3.Error as exc:
+            logger.error("Health check database failure: %s", exc)
+            return jsonify({"status": "error", "database": "unavailable"}), 503
 
     def _safe_join(directory: str, filename: str) -> str:
         """Prevent path traversal by ensuring resolved path stays inside directory."""
@@ -195,6 +251,7 @@ def create_app() -> Flask:
                     (username, email),
                 )
                 if cursor.fetchone() is not None:
+                    logger.info("Registration rejected: duplicate username or email.")
                     flash("Username or email is already registered.", "danger")
                     return render_template("register.html")
 
@@ -206,8 +263,18 @@ def create_app() -> Flask:
                     (username, email, full_name, password_hash),
                 )
                 conn.commit()
+                new_user_id = cursor.lastrowid
+                logger.info(
+                    "New user registered successfully (user_id=%s, db_path='%s').",
+                    new_user_id,
+                    database.DB_PATH,
+                )
                 flash("Account created successfully! Please sign in.", "success")
                 return redirect(url_for("login"))
+            except sqlite3.Error as exc:
+                logger.error("Database error during registration: %s", exc)
+                flash("Unable to complete registration due to a database error. Please try again.", "danger")
+                return render_template("register.html")
             finally:
                 conn.close()
 
@@ -227,8 +294,11 @@ def create_app() -> Flask:
                 return render_template("login.html")
 
             conn = get_db_connection()
+            user = None
+            total_users = 0
             try:
                 cursor = conn.cursor()
+                total_users = cursor.execute("SELECT COUNT(*) FROM users;").fetchone()[0]
                 cursor.execute(
                     """
                     SELECT id, username, full_name, email, password_hash
@@ -238,17 +308,43 @@ def create_app() -> Flask:
                     (username_or_email, username_or_email),
                 )
                 user = cursor.fetchone()
+            except sqlite3.Error as exc:
+                logger.error("Database error during login lookup: %s", exc)
+                flash("Login failed due to a temporary database error. Please try again.", "danger")
+                return render_template("login.html")
             finally:
                 conn.close()
 
-            if user is None or not check_password_hash(user["password_hash"], password):
-                flash("Invalid credentials. Please try again.", "danger")
+            if user is None:
+                logger.warning(
+                    "Login failed: no matching account found (registered_users_in_db=%d, db_path='%s', persistent=%s).",
+                    total_users,
+                    database.DB_PATH,
+                    is_persistent_storage_configured(),
+                )
+                if total_users == 0 and not is_persistent_storage_configured():
+                    flash(
+                        "Invalid username or password. Note: No user accounts exist in the current database because the server restarted on ephemeral storage—please register again or configure a Render Persistent Disk.",
+                        "danger",
+                    )
+                else:
+                    flash("Invalid username or password. Please try again.", "danger")
+                return render_template("login.html")
+
+            if not check_password_hash(user["password_hash"], password):
+                logger.warning(
+                    "Login failed: password hash verification failed for user_id=%s.",
+                    user["id"],
+                )
+                flash("Invalid username or password. Please try again.", "danger")
                 return render_template("login.html")
 
             session.clear()
+            session.permanent = True
             session["user_id"] = user["id"]
             session["username"] = user["username"]
             session["full_name"] = user["full_name"]
+            logger.info("Login succeeded for user_id=%s.", user["id"])
             flash(f"Welcome back, {user['full_name']}!", "success")
             return redirect(url_for("dashboard"))
 

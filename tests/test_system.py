@@ -150,7 +150,9 @@ class TestSupplyChainSystem(unittest.TestCase):
         # 0. Health check endpoint & WSGI app import
         health_resp = self.client.get("/health")
         self.assertEqual(health_resp.status_code, 200)
-        self.assertEqual(health_resp.get_json(), {"status": "ok"})
+        health_json = health_resp.get_json()
+        self.assertEqual(health_json["status"], "ok")
+        self.assertEqual(health_json["database"], "connected")
 
         import wsgi
         self.assertIsNotNone(wsgi.app)
@@ -170,7 +172,7 @@ class TestSupplyChainSystem(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIn(b"Account created successfully", resp.data)
 
-        # 2. Login
+        # 2. Login (username) and verify persistent session + re-init DB preserves user
         resp = self.client.post(
             "/login",
             data={"username": "analyst1", "password": "StrongPassword123"},
@@ -178,6 +180,22 @@ class TestSupplyChainSystem(unittest.TestCase):
         )
         self.assertEqual(resp.status_code, 200)
         self.assertIn(b"Security Overview Dashboard", resp.data)
+        with self.client.session_transaction() as sess:
+            self.assertTrue(sess.permanent)
+            self.assertEqual(sess["username"], "analyst1")
+
+        # Simulate app restart / repeated init_db() — user must still exist & log in by email
+        init_db(self.test_db)
+        restarted_app = app_module.create_app()
+        restarted_app.config["TESTING"] = True
+        new_client = restarted_app.test_client()
+        login_email_resp = new_client.post(
+            "/login",
+            data={"username": "ANALYST1@example.com", "password": "StrongPassword123"},
+            follow_redirects=True,
+        )
+        self.assertEqual(login_email_resp.status_code, 200)
+        self.assertIn(b"Security Overview Dashboard", login_email_resp.data)
 
         # 3. Reject invalid extension
         bad_resp = self.client.post(

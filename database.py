@@ -5,28 +5,75 @@ Software Supply Chain Attack Detection System.
 Uses SQLite with parameterized queries and foreign key enforcement.
 """
 
+import logging
 import os
 import sqlite3
 from typing import Optional
 
+logger = logging.getLogger(__name__)
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.environ.get("DATA_DIR") or BASE_DIR
+
+
+def resolve_data_dir() -> str:
+    """
+    Resolve the directory used for SQLite and runtime artifacts.
+    Priority:
+    1. Explicit DATA_DIR or RENDER_DISK_PATH environment variable
+    2. Auto-detected Render Persistent Disk mount at /var/data (if writable)
+    3. Local project directory (BASE_DIR)
+    """
+    env_dir = (
+        os.environ.get("DATA_DIR") or os.environ.get("RENDER_DISK_PATH") or ""
+    ).strip()
+    if env_dir:
+        return env_dir
+
+    render_default_disk = "/var/data"
+    if os.path.isdir(render_default_disk) and os.access(render_default_disk, os.W_OK):
+        return render_default_disk
+
+    return BASE_DIR
+
+
+DATA_DIR = resolve_data_dir()
 os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(DATA_DIR, "security_scans.db")
 
 
+def is_persistent_storage_configured() -> bool:
+    """Return True if running locally or backed by an explicit/mounted persistent disk."""
+    if not os.environ.get("RENDER"):
+        return True
+    return os.path.abspath(DATA_DIR) != os.path.abspath(BASE_DIR)
+
+
 def get_db_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
-    """Create and return a SQLite database connection with Row factory and FK enabled."""
+    """
+    Create and return a SQLite database connection with Row factory,
+    extended busy timeout, WAL journaling, and foreign key enforcement.
+    """
     target_path = db_path or DB_PATH
-    conn = sqlite3.connect(target_path)
+    parent_dir = os.path.dirname(os.path.abspath(target_path))
+    if parent_dir:
+        os.makedirs(parent_dir, exist_ok=True)
+
+    conn = sqlite3.connect(target_path, timeout=30.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 5000;")
     conn.execute("PRAGMA foreign_keys = ON;")
+    try:
+        conn.execute("PRAGMA journal_mode = WAL;")
+    except sqlite3.DatabaseError:
+        pass
     return conn
 
 
 def init_db(db_path: Optional[str] = None) -> None:
-    """Create all required tables and seed the detection database."""
-    conn = get_db_connection(db_path)
+    """Create all required tables safely (never dropping existing data) and seed defaults."""
+    target_path = db_path or DB_PATH
+    db_existed = os.path.exists(target_path) and os.path.getsize(target_path) > 0
+    conn = get_db_connection(target_path)
     try:
         cursor = conn.cursor()
 
@@ -338,6 +385,21 @@ def init_db(db_path: Optional[str] = None) -> None:
         )
 
         conn.commit()
+        user_count = cursor.execute("SELECT COUNT(*) FROM users;").fetchone()[0]
+        logger.info(
+            "SQLite database ready at '%s' (existing_db=%s, registered_users=%d, persistent_storage=%s)",
+            target_path,
+            db_existed,
+            user_count,
+            is_persistent_storage_configured(),
+        )
+        if not is_persistent_storage_configured():
+            logger.warning(
+                "EPHEMERAL STORAGE WARNING: Running on Render without a Persistent Disk (DATA_DIR='%s'). "
+                "User accounts and scan history will be reset when the free instance sleeps or redeploys. "
+                "Attach a Render Persistent Disk at /var/data (or set DATA_DIR) to preserve SQLite data.",
+                DATA_DIR,
+            )
     finally:
         conn.close()
 

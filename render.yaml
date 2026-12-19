@@ -2,10 +2,17 @@ services:
   - type: web
     name: software-supply-chain-detection
     runtime: python
+    # NOTE: Render Free plan uses an ephemeral filesystem (resets on sleep/redeploy).
+    # For permanent SQLite user accounts & scan history on Render, switch plan to "starter"
+    # and uncomment the disk + DATA_DIR lines below.
     plan: free
     buildCommand: pip install --upgrade pip && pip install -r requirements.txt
-    startCommand: gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120
+    startCommand: gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
     healthCheckPath: /health
+    # disk:
+    #   name: sqlite-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
@@ -13,3 +20,5 @@ services:
         value: "0"
       - key: FLASK_SECRET_KEY
         generateValue: true
+      # - key: DATA_DIR
+      #   value: /var/data

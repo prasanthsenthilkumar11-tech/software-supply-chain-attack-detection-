@@ -37,7 +37,7 @@ git push -u origin main
    - If using **Web Service** manually, use:
      - **Runtime:** Python 3
      - **Build Command:** `pip install --upgrade pip && pip install -r requirements.txt`
-     - **Start Command:** `gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120`
+     - **Start Command:** `gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120`
      - **Health Check Path:** `/health`
      - **Environment Variables:**
        - `PYTHON_VERSION` = `3.12.8`
@@ -45,7 +45,13 @@ git push -u origin main
        - `FLASK_SECRET_KEY` = *(click Generate)*
 4. Click **Deploy Web Service**. Once live, Render gives you a public HTTPS URL (`https://<your-app>.onrender.com`).
 
-> **Note on Persistent Storage:** On Render's free tier, container filesystems reset when the service sleeps/redeploys. To persist SQLite scans, uploaded manifests, and quarantined copies across redeploys, attach a Render Persistent Disk (mount path `/var/data`) on a paid instance and add `DATA_DIR=/var/data` in **Environment Variables**.
+> **Important — SQLite Persistence on Render:**
+> On Render's **Free** plan, the container filesystem is ephemeral—when the service sleeps (after 15 minutes of inactivity) or redeploys, Render resets local files including `security_scans.db`, which clears registered accounts and scan history.
+> To keep SQLite accounts and scan history permanently across restarts and redeploys:
+> 1. Upgrade the Render service instance from **Free** to **Starter** (or higher).
+> 2. Open **Disks -> Add Disk**: set **Name** = `sqlite-data`, **Mount Path** = `/var/data`, **Size** = `1 GB`.
+> 3. Add Environment Variable `DATA_DIR=/var/data` (or rely on automatic `/var/data` detection) and `FLASK_SECRET_KEY` (static random secret).
+> 4. Verify `/health` returns `"persistent_storage": true`.
 
 ---
 
